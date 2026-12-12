@@ -196,8 +196,8 @@
     },
     {
       "path": "apps/web/src/lib.rs",
-      "bytes": 19019,
-      "sha256": "e43db582da28c7cc180a25cc4a7ebe665a3c837dce8b8bec3b7ce1368c0abad6"
+      "bytes": 19324,
+      "sha256": "157bd752f1704a986ea826775c580efcfc53aab03d6ed44e9ca22b8b9741ac95"
     },
     {
       "path": "apps/web/tests/audio_output.rs",
@@ -231,13 +231,13 @@
     },
     {
       "path": "apps/web/www/app.js",
-      "bytes": 19246,
-      "sha256": "fbe2a696c3e36005634913052d95416d95b5870c559303a8aad15f7a0a5d3f7d"
+      "bytes": 20507,
+      "sha256": "fd66f3d553f71356e79ba48e26549cb38b4195671ad33ffe7f9579ac57f3292a"
     },
     {
       "path": "apps/web/www/audio-license.html",
-      "bytes": 2363,
-      "sha256": "10c4500900599e709a0c368a2bb312074b45fa8955a69345df87606169113b65"
+      "bytes": 2359,
+      "sha256": "c4661a621d49722a54548a36837251e9c1820a7f434bb98f67e3543df190a82c"
     },
     {
       "path": "apps/web/www/audio.js",
@@ -261,13 +261,13 @@
     },
     {
       "path": "apps/web/www/index.html",
-      "bytes": 7773,
-      "sha256": "9a4b17f91c19f446e1c0ca281357e2a295060ef09e7969f055560d3e082e90d5"
+      "bytes": 8386,
+      "sha256": "410b0f247af80c3fc6739e16aa816ac332628be21007a79ecb9c86ad9258cfdb"
     },
     {
       "path": "apps/web/www/style.css",
-      "bytes": 7974,
-      "sha256": "ce6a88ca7a6931e8cbda516667f74791b703dd60a37ec4daf2646f88a8b13c66"
+      "bytes": 9459,
+      "sha256": "f04a9c005837f85ea1f8c231ce9fc011da650bb48ee0813b3d1c96b7ae8b1b62"
     },
     {
       "path": "assets/manifests/license_inventory.json",
@@ -2191,13 +2191,13 @@
     },
     {
       "path": "tools/web/dom_check.js",
-      "bytes": 11732,
-      "sha256": "f657bcf2d656e2a04478e82287c8fc8f8aff108dc1dc756619b9a80a8b1aaa9e"
+      "bytes": 12540,
+      "sha256": "2bbc991b1b3eaeb49906f564bd461ef0467b59c0611244611e5667139aba434b"
     },
     {
       "path": "tools/web/full_package_check.js",
-      "bytes": 10660,
-      "sha256": "b6d195de6adf6fda61dd4b9e580d728d944b5163de425fe787b24ad99ab4fc1f"
+      "bytes": 10841,
+      "sha256": "9c75a105c82b197b54b6c56925b1a7851a70ebc82e4b80c379cf0e0623393b03"
     },
     {
       "path": "tools/web/initial_replay.html",
@@ -9239,5 +9239,46 @@
       }
     ],
     "scope": "Track A correctness fixes (#362), Track B hot-path optimizations (#363), and Track C module decomposition/deduplication (#364). Current source-index pins only; historical 120-level/240-solution executions, performance/NOT READY verdicts, and maintainer closure of #113 are preserved. No renewed all-level DOS or FPS qualification."
+  },
+  "web_toolbar_wordmark_359": {
+    "issue": "https://github.com/edwardkim/ohmylemmings/issues/359",
+    "previous_pins": [
+      {
+        "path": "apps/web/src/lib.rs",
+        "bytes": 19019,
+        "sha256": "e43db582da28c7cc180a25cc4a7ebe665a3c837dce8b8bec3b7ce1368c0abad6"
+      },
+      {
+        "path": "apps/web/www/app.js",
+        "bytes": 19246,
+        "sha256": "fbe2a696c3e36005634913052d95416d95b5870c559303a8aad15f7a0a5d3f7d"
+      },
+      {
+        "path": "apps/web/www/audio-license.html",
+        "bytes": 2363,
+        "sha256": "10c4500900599e709a0c368a2bb312074b45fa8955a69345df87606169113b65"
+      },
+      {
+        "path": "apps/web/www/index.html",
+        "bytes": 7773,
+        "sha256": "9a4b17f91c19f446e1c0ca281357e2a295060ef09e7969f055560d3e082e90d5"
+      },
+      {
+        "path": "apps/web/www/style.css",
+        "bytes": 7974,
+        "sha256": "ce6a88ca7a6931e8cbda516667f74791b703dd60a37ec4daf2646f88a8b13c66"
+      },
+      {
+        "path": "tools/web/dom_check.js",
+        "bytes": 11732,
+        "sha256": "f657bcf2d656e2a04478e82287c8fc8f8aff108dc1dc756619b9a80a8b1aaa9e"
+      },
+      {
+        "path": "tools/web/full_package_check.js",
+        "bytes": 10660,
+        "sha256": "b6d195de6adf6fda61dd4b9e580d728d944b5163de425fe787b24ad99ab4fc1f"
+      }
+    ],
+    "scope": "One-line web toolbar layout, stage title getter, and R wordmark HD/Original toggle (#359). Current source-index pins only; historical 120-level/240-solution executions, performance/NOT READY verdicts, and maintainer closure of #113 are preserved."
   }
 }

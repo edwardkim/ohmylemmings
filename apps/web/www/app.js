@@ -20,6 +20,7 @@ function rendererChanged() {
     if (game) { feedback.reset(); needsDraw = true; queueMicrotask(() => draw()); }
 }
 const status = document.querySelector('#status');
+const stageName = document.querySelector('#stage-name');
 const scene = document.querySelector('#scene');
 const pause = document.querySelector('#pause');
 const restart = document.querySelector('#restart');
@@ -47,6 +48,14 @@ function queueNext(){
     backgroundTimer=setTimeout(()=>{backgroundTimer=null;void hdLoader.prefetch(game);},250);
 }
 function screenSize(){canvas.classList.toggle('hd',hdMode);canvas.width=hdMode?1920:320;canvas.height=hdMode?1080:200;canvas.style.setProperty('--aspect',String(canvas.width/canvas.height));renderer?.resize(canvas.width,canvas.height);renderer?.surface.style.setProperty('--aspect',String(canvas.width/canvas.height));}
+function syncPresentation(){
+    const mode=hdMode?'hd':'original';
+    presentation.value=mode;
+    presentation.dataset.mode=mode;
+    presentation.setAttribute('aria-pressed',String(hdMode));
+    presentation.title=hdMode?'HD 화면 · 클릭하여 원본 전환':'원본 화면 · 클릭하여 HD 전환';
+    presentation.setAttribute('aria-label',hdMode?'화면 전환: 현재 HD, 클릭하여 원본으로 전환':'화면 전환: 현재 원본, 클릭하여 HD로 전환');
+}
 let audio;
 let audioHeld=false;
 let game;
@@ -116,6 +125,7 @@ function draw() {
     pause.textContent = exited ? '게임으로 돌아가기' : paused ? '계속하기' : '멈추기';
     pause.disabled = loading || hdPending || finished;
     restart.disabled = loading;
+    syncPresentation();
     presentation.disabled=loading;
     fullscreen.disabled=loading;
     scene.disabled = files.disabled = loading;
@@ -127,6 +137,12 @@ function draw() {
     status.textContent = loading ? '파일을 읽는 중…' : exited ? '게임 중단' : finished ? (won ? '구출 완료' : '다시 도전') : paused ? '일시 정지' : '진행 중';
     population.textContent = `활동 중 ${game.alive()} · 구출 ${game.saved()}`;
     const rank = game.difficulty();
+    const title = game.title().trim();
+    const label = game.original()
+        ? (title || `${rank[0].toUpperCase()+rank.slice(1)} ${String(game.level()).padStart(2,'0')}`)
+        : (scene.selectedOptions?.[0]?.textContent || title || '연습 장면');
+    stageName.textContent = label;
+    stageName.title = label;
     source.textContent = game.original() ? `원본 파일 · ${rank[0].toUpperCase()+rank.slice(1)} ${String(game.level()).padStart(2,'0')}` : '직접 만든 자산으로 기술과 구출을 연습합니다.';
     if(!hdPending)notify('present',{canvas:renderer.surface});
     if (finished || exited) stop();
@@ -171,7 +187,7 @@ async function prepareLevelHd(){
     try{await hdLoader.load(game);hd=new HdCanvas(game);hdScope=game.hd_scope();hdPlan=currentPlan();errorText.textContent='';}
     catch(error){
         if(streamed){loading=false;errorText.textContent='레벨 리소스를 준비하지 못했습니다. 다시 시도하거나 원본 화면으로 전환할 수 있습니다.';draw();return;}
-        hdMode=false;presentation.value='original';screenSize();recover(error);
+        hdMode=false;syncPresentation();screenSize();recover(error);
     }
     hdPending=false;loading=false;pump.suspend();draw();schedule();queueNext();
 }
@@ -191,7 +207,10 @@ pause.addEventListener('click', () => attempt(() => {
 restart.addEventListener('click', () => attempt(() => { game.restart_level(); replaced('restart'); }));
 proceed.addEventListener('click', () => attempt(() => action('continue')));
 scene.addEventListener('change', () => attempt(() => { game.reset(scene.value, 'reference'); replaced('synthetic'); }));
-openLevel.addEventListener('click', () => attempt(() => { game.start_level_rank(difficulty.value, Number(level.value)); replaced('level'); }));
+const openSelectedLevel = () => attempt(() => { game.start_level_rank(difficulty.value, Number(level.value)); replaced('level'); });
+openLevel.addEventListener('click', openSelectedLevel);
+difficulty.addEventListener('change', () => { if (game?.original() && !loading) openSelectedLevel(); });
+level.addEventListener('change', () => { if (game?.original() && !loading) openSelectedLevel(); });
 files.addEventListener('change', async () => {
     if (!files.files.length || loading) return;
     loading = true;
@@ -214,19 +233,22 @@ document.addEventListener('visibilitychange', () => {
     if (!document.hidden && draw()) schedule();
 });
 
-presentation.addEventListener('change',async()=>{
+async function switchPresentation(requested){
     if(!game||loading)return;
-    const requested=presentation.value==='hd';input.release();loading=true;draw();
+    if(requested===hdMode&&!hdPending){syncPresentation();return;}
+    input.release();loading=true;draw();
     clearTimeout(backgroundTimer);hdLoader.cancelBackground?.();
-    retryDownload=()=>{presentation.value='hd';presentation.dispatchEvent(new Event('change'));};
+    retryDownload=()=>void switchPresentation(true);
     try {
         if(requested&&(!hd||hdScope!==game.hd_scope()||hdPlan!==currentPlan())){
             await hdLoader.load(game);hd=new HdCanvas(game);hdScope=game.hd_scope();hdPlan=currentPlan();
         }
         hdMode=requested;if(!requested)hdPending=false;renderer.invalidate();screenSize();feedback.reset();errorText.textContent='';
-    } catch(error){presentation.value=hdMode?'hd':'original';recover(error);}
-    finally {loading=false;pump.suspend();draw();schedule();queueNext();canvas.focus({preventScroll:true});}
-});
+    } catch(error){syncPresentation();recover(error);}
+    finally {loading=false;syncPresentation();pump.suspend();draw();schedule();queueNext();canvas.focus({preventScroll:true});}
+}
+presentation.addEventListener('click',()=>void switchPresentation(!hdMode));
+presentation.addEventListener('change',()=>void switchPresentation(presentation.value==='hd'));
 fullscreen.addEventListener('click',()=>{
     const screen=canvas.parentElement;
     const fn=document.fullscreenElement?document.exitFullscreen?.bind(document):screen.requestFullscreen?.bind(screen);
@@ -261,7 +283,7 @@ try {
     if(document.querySelector('meta[name="game-presentation"][content="hd"]')) {
         await hdLoader.load(game);
         hd=new HdCanvas(game);hdScope=game.hd_scope();hdPlan=currentPlan();hdMode=true;
-        presentation.value='hd';screenSize();
+        syncPresentation();screenSize();
     }
     const sound=document.querySelector('#sound'),volume=document.querySelector('#volume'),audioStatus=document.querySelector('#audio-status');
     const audioSupported=typeof globalThis.AudioContext==='function';

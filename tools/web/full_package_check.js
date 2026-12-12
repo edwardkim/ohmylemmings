@@ -58,8 +58,9 @@ try {
             hdLevels.push({number,scope:game.hd_scope()});
         }
         doc.querySelector('#level').value=1;doc.querySelector('#open-level').click();await settled();
-        doc.querySelector('#presentation').value='original';doc.querySelector('#presentation').dispatchEvent(new Event('change'));await settled();
-        assert(doc.querySelector('#game').width===320,'original presentation switch failed');
+        assert(doc.querySelector('header #presentation')?.tagName==='BUTTON'&&doc.querySelector('#presentation').getAttribute('aria-pressed')==='true','R wordmark HD state mismatch');
+        doc.querySelector('#presentation').click();await settled();
+        assert(doc.querySelector('#game').width===320&&doc.querySelector('#presentation').getAttribute('aria-pressed')==='false','R wordmark toggle to original failed');
     }
     const pixels=game.frame();
     const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',pixels))].map(n=>n.toString(16).padStart(2,'0')).join('');

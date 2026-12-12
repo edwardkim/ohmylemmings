@@ -7,8 +7,8 @@
   "evidence": [
     {
       "path": "assets/manifests/compatibility_audit.json",
-      "bytes": 329266,
-      "sha256": "01ef3547fc083e76be45b794efeee14916a08b8caf7bbf4af9ebe246702af7fc",
+      "bytes": 330849,
+      "sha256": "af5c0fe74bfd9d22a68ee35af237f0540991e49bc4d3a7014b7e879a19ba6779",
       "id": "compatibility"
     },
     {
@@ -11406,5 +11406,17 @@
       }
     ],
     "scope": "Refresh compatibility_audit.json and display_cadence.json source-index pins after #362/#363/#364 correctness, performance, and refactoring updates. Historical executions, performance/NOT READY verdicts, and maintainer closure of #113 remain unchanged; no renewed all-level or performance qualification."
+  },
+  "web_toolbar_wordmark_359": {
+    "issue": "https://github.com/edwardkim/ohmylemmings/issues/359",
+    "previous_pins": [
+      {
+        "path": "assets/manifests/compatibility_audit.json",
+        "bytes": 329266,
+        "sha256": "01ef3547fc083e76be45b794efeee14916a08b8caf7bbf4af9ebe246702af7fc",
+        "id": "compatibility"
+      }
+    ],
+    "scope": "Refresh compatibility_audit.json source-index pin after #359 web toolbar and R wordmark HD toggle update. Historical executions and verdicts remain unchanged."
   }
 }
