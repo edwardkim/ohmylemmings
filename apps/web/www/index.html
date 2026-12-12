@@ -4,16 +4,36 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark">
-    <title>Rusty Lemmings · 브라우저 게임</title>
+    <title>Lemmings R · 브라우저 게임</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="./style.css">
 </head>
 <body>
     <main>
-        <header><a class="brand" href="./">RUSTY <span>LEMMINGS</span></a><span class="badge">브라우저 플레이</span></header>
+        <header>
+            <div class="brand-lockup">
+                <a class="brand" href="./">LEMMINGS</a>
+                <button id="presentation" class="wordmark-r" type="button" value="original" data-mode="original" aria-pressed="false" aria-label="화면 전환: 현재 원본, 클릭하여 HD로 전환" title="원본 화면 · 클릭하여 HD 전환" disabled>R</button>
+            </div>
+            <span class="badge">브라우저 플레이</span>
+        </header>
         <div class="intro"><p class="eyebrow">작은 발걸음, 같은 목적지</p><h1>레밍들을 출구로 이끌어주세요.</h1><p>아래 패널에서 기술을 고르고 레밍을 클릭하세요. 레밍들을 안전하게 구출해 다음 레벨에 도전하세요.</p></div>
         <section class="game" aria-label="레밍즈 게임">
-            <div class="game-bar"><label for="scene">연습 장면</label><select id="scene" disabled><option value="" disabled>연습 장면 선택</option><option value="builder" selected>기술 연습</option><option value="win">구출 장면</option><option value="loss">위험물 장면</option></select><label for="presentation">화면</label><select id="presentation" disabled><option value="original">원본</option><option value="hd">HD</option></select><button id="fullscreen" type="button" disabled>전체화면</button><output id="status" role="status" aria-live="polite">불러오는 중…</output></div>
+            <div class="game-bar" role="toolbar" aria-label="스테이지 및 게임 조작">
+                <div class="toolbar-stage">
+                    <select id="difficulty" aria-label="원본 난이도" disabled><option value="fun">Fun</option><option value="tricky">Tricky</option><option value="taxing">Taxing</option><option value="mayhem">Mayhem</option></select>
+                    <select id="level" aria-label="원본 레벨" disabled></select>
+                    <button id="open-level" class="secondary" type="button" disabled>열기</button>
+                    <select id="scene" aria-label="연습 장면" disabled><option value="" disabled>연습</option><option value="builder" selected>기술 연습</option><option value="win">구출 장면</option><option value="loss">위험물 장면</option></select>
+                </div>
+                <p id="stage-name" class="toolbar-title" title="">불러오는 중…</p>
+                <div class="toolbar-actions">
+                    <button id="pause" type="button" disabled>멈추기</button>
+                    <button id="restart" class="secondary" type="button" disabled>처음부터</button>
+                    <button id="continue" class="secondary" type="button" hidden>다음 레벨</button>
+                    <button id="fullscreen" class="secondary" type="button" disabled>전체화면</button>
+                </div>
+            </div>
             <section id="download" class="download" aria-label="리소스 준비" hidden>
                 <div class="download-heading"><label for="download-progress">플레이 준비</label><output aria-hidden="true"></output></div>
                 <progress id="download-progress" max="1" aria-describedby="download-hint"></progress>
@@ -23,7 +43,7 @@
                 <aside id="fps-hud" class="fps-hud" aria-label="플레이 성능" hidden><output id="fps-values" aria-live="off"></output><p id="fps-message" role="status"></p><textarea id="fps-report" aria-label="복사할 성능 피드백" readonly hidden></textarea></aside>
             </div>
             <div class="fps-controls"><button id="fps-toggle" class="secondary" type="button" aria-pressed="false">FPS 보기 (F3)</button><button id="fps-copy" class="secondary" type="button" disabled>피드백 복사 (F2)</button><output id="renderer-status" aria-label="화면 렌더러">준비 중</output><span>rAF 빈도와 화면 갱신은 다릅니다. 측정값에 체감 의견을 덧붙여주세요.</span></div>
-            <div class="controls"><button id="pause" type="button" disabled>멈추기</button><button id="restart" class="secondary" type="button" disabled>처음부터</button><button id="continue" class="secondary" type="button" hidden>다음 레벨</button><p id="population">레밍들의 이동과 구출 과정을 살펴보세요.</p></div>
+            <div class="controls"><output id="status" role="status" aria-live="polite">불러오는 중…</output><p id="population">레밍들의 이동과 구출 과정을 살펴보세요.</p></div>
             <div class="audio-controls" aria-label="소리 설정"><button id="sound" type="button" class="secondary" disabled>소리 켜기</button><label for="volume">전체 음량</label><input id="volume" type="range" min="0" max="100" step="1" value="40" aria-label="음량"><output id="audio-status" role="status" aria-live="polite">소리는 버튼을 눌러 켤 수 있습니다.</output></div>
             <section class="music-controls" aria-labelledby="music-title">
                 <div class="music-heading"><h2 id="music-title">배경 음악</h2><p>내 MP3를 이 탭에서만 재생합니다. 파일은 업로드하지 않습니다.</p></div>
@@ -34,11 +54,11 @@
         </section>
         <section class="local-assets" aria-labelledby="original-title">
             <div><h2 id="original-title">원본 레벨 플레이</h2><p id="asset-help">보유한 DOS 게임 폴더의 DAT 파일과 VGALEMMI.EXE를 함께 선택하세요.<br>소리를 재생하려면 ADLIB.DAT도 함께 선택하세요.<br>파일은 이 탭에서만 읽습니다. 새로고침하면 다시 선택해주세요.</p></div>
-            <div class="file-controls"><label for="difficulty">난이도</label><select id="difficulty" aria-label="원본 난이도"><option value="fun">Fun</option><option value="tricky">Tricky</option><option value="taxing">Taxing</option><option value="mayhem">Mayhem</option></select><label for="level">레벨</label><select id="level" aria-label="원본 레벨"></select><button id="open-level" class="secondary" type="button" disabled>레벨 열기</button><label class="file-button" for="files">게임 파일 선택<input id="files" type="file" multiple accept=".dat,.DAT,.exe,.EXE" disabled></label></div>
+            <div class="file-controls"><label class="file-button" for="files">게임 파일 선택<input id="files" type="file" multiple accept=".dat,.DAT,.exe,.EXE" disabled></label></div>
             <p class="hint">네 난이도의 1–30 레벨을 지원합니다. 파일을 직접 선택하는 경우 특수 배경에는 VGASPEC0–3.DAT도 필요합니다.</p>
             <p id="error" role="alert"></p>
         </section>
-        <p class="hint">HD 화면은 새 캐릭터·지형·시설·글꼴로 표시합니다. 화면을 전환해도 같은 게임을 계속합니다.</p>
+        <p class="hint">상단 타이틀의 <strong>R</strong>을 누르면 HD 화면과 원본 화면을 전환합니다. 화면을 전환해도 같은 게임을 계속합니다.</p>
         <details class="help"><summary>조작 안내</summary><p>화면을 클릭하면 키보드로 조작할 수 있습니다. C 등반 · F 낙하산 · E 폭파 · K 차단 · U 계단 · B 수평 굴착 · M 대각 굴착 · D 아래 굴착. 기술 선택 후 레밍을 클릭하세요.</p><p>S 소리 켜기/음소거 · PageUp/PageDown 음량. 일시 정지 중에도 음악은 계속됩니다.</p><p>Space 일시 정지 · ↑↓ 출현 속도 · ←→ / Home / End 화면 이동 · N 전체 폭파 · Esc 중단. 하단 패널의 속도 버튼은 누르는 동안 반복하고, 전체 폭파 버튼은 두 번 클릭합니다. 오른쪽 작은 지도를 끌어 화면을 옮길 수 있습니다. 결과 화면에서는 Enter로 다음 레벨/재도전, R로 다시 시작합니다. 우클릭을 누른 채 선택할 수도 있습니다.</p></details>
         <footer><span class="dot"></span><span id="source">직접 만든 자산으로 기술과 구출을 연습합니다.</span><a class="license-link" href="./audio-license.html" target="_blank" rel="noopener">오디오 라이선스·소스</a></footer>
     </main>

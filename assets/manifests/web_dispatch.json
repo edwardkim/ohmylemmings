@@ -6,8 +6,8 @@
   "source": [
     {
       "path": "apps/web/www/app.js",
-      "bytes": 19246,
-      "sha256": "fbe2a696c3e36005634913052d95416d95b5870c559303a8aad15f7a0a5d3f7d"
+      "bytes": 20507,
+      "sha256": "fd66f3d553f71356e79ba48e26549cb38b4195671ad33ffe7f9579ac57f3292a"
     },
     {
       "path": "apps/web/www/host.js",
@@ -689,5 +689,16 @@
       }
     ],
     "scope": "Correctness fixes, scalar WASM polling, WebGPU batching/reuse, and host deduplication (#362/#363/#364). Historical dispatch observations, comparison, source snapshots and deferred qualification remain unchanged; no new timing qualification."
+  },
+  "web_toolbar_wordmark_359": {
+    "issue": "https://github.com/edwardkim/ohmylemmings/issues/359",
+    "previous_pins": [
+      {
+        "path": "apps/web/www/app.js",
+        "bytes": 19246,
+        "sha256": "fbe2a696c3e36005634913052d95416d95b5870c559303a8aad15f7a0a5d3f7d"
+      }
+    ],
+    "scope": "One-line web toolbar with stage name and R wordmark HD/Original toggle (#359). Historical dispatch observations, comparison, source snapshots and deferred qualification remain unchanged; no new timing qualification."
   }
 }

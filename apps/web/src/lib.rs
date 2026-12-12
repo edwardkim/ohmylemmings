@@ -183,6 +183,9 @@ impl WebGame {
     pub fn difficulty(&self) -> String {
         self.run.level.difficulty().name().into()
     }
+    pub fn title(&self) -> String {
+        self.run.assets.title.clone()
+    }
     pub fn original(&self) -> bool {
         matches!(self.source, Source::Original(_))
     }
@@ -498,4 +501,15 @@ fn checked_level(difficulty: &str, number: f64) -> Result<LevelId, String> {
         number as u8,
     )
     .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn title_exposes_current_stage_name() {
+        let game = WebGame::new("builder", "reference").unwrap();
+        assert!(!game.title().trim().is_empty());
+    }
 }

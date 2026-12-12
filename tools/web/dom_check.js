@@ -20,8 +20,16 @@ async function checkProductRanks(assert) {
         assert(!input.disabled,'product file load did not finish');
     }
     try {
+        assert(doc.title.includes('Lemmings R'),'page title missing Lemmings R');
+        const toggle=doc.querySelector('header #presentation');
+        assert(toggle&&toggle.tagName==='BUTTON'&&toggle.textContent.trim()==='R','R wordmark HD toggle missing from header');
+        const toolbar=doc.querySelector('.game-bar');
+        assert(toolbar&&!toolbar.querySelector('#presentation'),'HD toggle still inside toolbar');
+        assert(win.getComputedStyle(toolbar).flexWrap==='nowrap','toolbar is not single-line');
+        for(const id of ['#difficulty','#level','#open-level','#scene','#stage-name','#pause','#restart','#continue','#fullscreen'])assert(toolbar.querySelector(id),'toolbar missing '+id);
         assert(rank.options.length===4 && level.options.length===30,'product rank/level inventory');
         await selectFiles(files);assert(game.original(),'product file input did not load');
+        assert(doc.querySelector('#stage-name').textContent.trim().length>0,'stage name empty');
         for(const name of ['fun','tricky','taxing','mayhem'])for(const number of [1,30]) {
             rank.value=name;level.value=number;doc.querySelector('#open-level').click();
             assert(game.difficulty()===name&&game.level()===number,'product rank selection lost ID');

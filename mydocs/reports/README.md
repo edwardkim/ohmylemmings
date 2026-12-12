@@ -1,5 +1,7 @@
 # 작업 결과 보고서
 
+- [#359 웹 툴바 한 줄 배치 및 타이틀 R 워드마크 HD 토글](issue-359_web_toolbar_wordmark.md): `LEMMINGS R` 타이틀 `R` 버튼 HD/원본 전환, 한 줄 `.game-bar`(선택기·스테이지명·액션), `WebGame::title()` 추가.
+
 - [#364 거대 모듈 분해·호스트 입력 통합·중복 코드 정리](issue-364_refactoring_deduplication.md): `lemmings_game::{input,replay}` 통합, `main.rs`/`audio.rs`/`hd/scene.rs`/`session.rs` 분해, 공용 상수/오류 체인 정비.
 
 - [#363 렌더링·시뮬레이션·오디오 핫패스 성능 최적화](issue-363_hot_path_performance.md): OPL2 비트 일치 최적화·`OwnedTerrainMask`·HD/WebGPU 캐싱·배칭·스칼라 WASM 조회.
