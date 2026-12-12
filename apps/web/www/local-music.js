@@ -16,23 +16,26 @@ export class LocalMusic {
     }
     release() {
         ++this.ticket;this.pending=false;
-        this.media?.pause();
-        if(this.media){this.media.removeAttribute('src');this.media.load();}
-        this.source?.disconnect();this.gain?.disconnect();
-        if(this.url)this.revokeURL(this.url);
+        const media=this.media,source=this.source,gain=this.gain,url=this.url;
         this.media=null;this.source=null;this.gain=null;this.context=null;this.url=null;
+        media?.pause();
+        if(media){media.removeAttribute('src');media.load();}
+        source?.disconnect();gain?.disconnect();
+        if(url)this.revokeURL(url);
     }
     choose(file) {
         if(!file||!(/\.mp3$/i).test(file.name)||!Number.isSafeInteger(file.size)||file.size<=0||file.size>512*1024*1024)
             throw new Error('512MB 이하의 MP3 파일을 선택해주세요.');
         this.release();this.generation=null;
-        this.install(this.createURL(file),file.name);
+        const url=this.createURL(file);
+        try {this.install(url,file.name);}
+        catch(error){if(this.url!==url)this.revokeURL(url);throw error;}
     }
     install(url,name) {
         const media=this.createMedia();this.media=media;this.name=name;
         const current=()=>this.media===media;
         media.loop=true;media.preload='metadata';
-        media.addEventListener('canplay',()=>{if(current()){this.notify('ready');if(this.desired)this.start();}});
+        media.addEventListener('canplay',()=>{if(current()&&this.state!=='playing'){this.notify('ready');if(this.desired)this.start();}});
         media.addEventListener('waiting',()=>{if(current()&&this.desired)this.notify('loading');});
         media.addEventListener('playing',()=>{if(current()&&this.desired)this.notify('playing');});
         media.addEventListener('error',()=>{if(current()){++this.ticket;this.pending=false;media.pause();this.notify('error','이 MP3를 재생하지 못했습니다. 다른 파일을 선택하거나 다시 시도해주세요.');}});

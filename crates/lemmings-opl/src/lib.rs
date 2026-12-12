@@ -51,6 +51,11 @@ impl Opl2 {
         self.chip.generate_resampled(&mut frame);
         (i32::from(frame[0]), i32::from(frame[1]))
     }
+    /// Bit-exact mono (left-channel) block renderer avoiding per-sample
+    /// right/rear resampling divisions and i16->i32->i16 widening.
+    pub fn render_mono_into(&mut self, out: &mut [i16]) {
+        self.chip.generate_mono_resampled_into(out);
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -134,6 +139,33 @@ mod tests {
             let mut copy = chip.clone();
             for _ in 0..12000 {
                 assert_eq!(chip.render_frame(), copy.render_frame());
+            }
+        }
+    }
+    #[test]
+    fn render_mono_into_matches_render_frame_left_channel_bit_for_bit() {
+        for rate in [8000, 44100, 48000, 49716, 96000] {
+            let mut a = Opl2::new(rate).unwrap();
+            let mut b = Opl2::new(rate).unwrap();
+            for (reg, val) in [
+                (0x20, 1),
+                (0x23, 1),
+                (0x40, 0x10),
+                (0x43, 0),
+                (0x60, 0xf4),
+                (0x63, 0xf4),
+                (0x80, 0x44),
+                (0x83, 0x44),
+                (0xa0, 0x98),
+                (0xb0, 0x31),
+            ] {
+                a.write_reg(reg, val);
+                b.write_reg(reg, val);
+            }
+            let mut block = [0_i16; 1024];
+            a.render_mono_into(&mut block);
+            for sample in block {
+                assert_eq!(i32::from(sample), b.render_frame().0);
             }
         }
     }

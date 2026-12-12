@@ -10,9 +10,14 @@ export class HdCanvas {
         const width=this.game.hd_texture_width(id),height=this.game.hd_texture_height(id);
         const bytes=this.game.hd_texture(id);
         if(!width||!height||bytes.length!==width*height*4)throw new Error('invalid HD texture size');
+        if(old&&old.canvas.width===width&&old.canvas.height===height) {
+            old.ctx.putImageData(new ImageData(new Uint8ClampedArray(bytes),width,height),0,0);
+            old.revision=revision;return old.canvas;
+        }
         const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
-        canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(bytes),width,height),0,0);
-        this.cache.set(id,{revision,canvas});return canvas;
+        const ctx=canvas.getContext('2d');
+        ctx.putImageData(new ImageData(new Uint8ClampedArray(bytes),width,height),0,0);
+        this.cache.set(id,{revision,canvas,ctx});return canvas;
     }
     draw(context) {
         const commands=this.game.hd_commands();

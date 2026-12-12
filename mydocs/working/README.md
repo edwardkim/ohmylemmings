@@ -182,3 +182,7 @@
 - [#238 이 PC Native GPU FPS 실측](issue-238_native_gpu_fps.md)
 
 - [#240 Native40FPS 표시](issue-240_native_40fps.md)
+
+- [#362 코어·오디오·HD·호스트 상태 정확성 버그 수정](issue-362_correctness_fixes.md) — 완료 ([보고서](../reports/issue-362_correctness_fixes.md))
+- [#363 렌더링·시뮬레이션·오디오 핫패스 성능 최적화](issue-363_hot_path_performance.md) — 완료 ([보고서](../reports/issue-363_hot_path_performance.md))
+- [#364 거대 모듈 분해·호스트 입력 통합·중복 코드 정리](issue-364_refactoring_deduplication.md) — 완료 ([보고서](../reports/issue-364_refactoring_deduplication.md))

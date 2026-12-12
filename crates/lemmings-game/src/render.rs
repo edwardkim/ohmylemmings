@@ -4,7 +4,43 @@ use lemmings_resources::{LemmingSpriteKind, LemmingSprites, SpriteDirection};
 use std::error::Error;
 pub const WIDTH: usize = 320;
 pub const HEIGHT: usize = 200;
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+
+pub(crate) fn max_camera(world_width: usize) -> i32 {
+    world_width.saturating_sub(WIDTH).min(i32::MAX as usize) as i32
+}
+
+pub(crate) fn actor_sprite(
+    action: MotionAction,
+    direction: MotionDirection,
+) -> (LemmingSpriteKind, SpriteDirection) {
+    let kind = match action {
+        MotionAction::Walking => LemmingSpriteKind::Walking,
+        MotionAction::Jumping => LemmingSpriteKind::Jumping,
+        MotionAction::Falling => LemmingSpriteKind::Falling,
+        MotionAction::Splatting => LemmingSpriteKind::Splatting,
+        MotionAction::Digging => LemmingSpriteKind::Digging,
+        MotionAction::Bashing => LemmingSpriteKind::Bashing,
+        MotionAction::Mining => LemmingSpriteKind::Mining,
+        MotionAction::Building => LemmingSpriteKind::Building,
+        MotionAction::Shrugging => LemmingSpriteKind::Shrugging,
+        MotionAction::Blocking => LemmingSpriteKind::Blocking,
+        MotionAction::Climbing => LemmingSpriteKind::Climbing,
+        MotionAction::Floating => LemmingSpriteKind::Umbrella,
+        MotionAction::Drowning => LemmingSpriteKind::Drowning,
+        MotionAction::Vaporizing => LemmingSpriteKind::Vaporizing,
+        MotionAction::Exiting => LemmingSpriteKind::Exiting,
+        MotionAction::Hoisting => LemmingSpriteKind::Hoisting,
+        MotionAction::OhNo => LemmingSpriteKind::OhNo,
+        MotionAction::Exploding => LemmingSpriteKind::Explosion,
+    };
+    let dir = if direction == MotionDirection::Left {
+        SpriteDirection::Left
+    } else {
+        SpriteDirection::Right
+    };
+    (kind, dir)
+}
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum SelectedSkill {
     Digger,
     Basher,
@@ -126,8 +162,10 @@ impl View {
         frame
     }
     pub fn scroll(&mut self, delta: i32, world_width: usize) {
-        let max = world_width.saturating_sub(WIDTH).min(i32::MAX as usize) as i32;
-        self.camera = self.camera.saturating_add(delta).clamp(0, max);
+        self.camera = self
+            .camera
+            .saturating_add(delta)
+            .clamp(0, max_camera(world_width));
     }
     pub fn frame(&mut self, assets: &Assets, session: &Session) -> Result<Vec<u8>, Box<dyn Error>> {
         if let Some(result) = session.result() {
@@ -157,13 +195,17 @@ impl View {
             }
         }
         let sprites = LemmingSprites::parse(&assets.sprites)?;
+        let particles = assets
+            .particles
+            .as_deref()
+            .map(lemmings_resources::ExplosionParticles::parse)
+            .transpose()?;
         for actor in &session.actors {
             let a = actor.state();
             if a.removed.is_some() {
                 if a.particle_timer > 0
-                    && let Some(bytes) = &assets.particles
+                    && let Some(particles) = particles
                 {
-                    let particles = lemmings_resources::ExplosionParticles::parse(bytes)?;
                     let colors = [4, 15, 14, 13, 12, 11, 10, 9, 8, 11, 10, 9, 8, 7, 6, 2];
                     for n in 0..80 {
                         if let Some((dx, dy)) = particles.offset(usize::from(a.particle_frame), n) {
@@ -178,51 +220,31 @@ impl View {
                 }
                 continue;
             }
-            let kind = match a.action {
-                MotionAction::Walking => LemmingSpriteKind::Walking,
-                MotionAction::Jumping => LemmingSpriteKind::Jumping,
-                MotionAction::Falling => LemmingSpriteKind::Falling,
-                MotionAction::Splatting => LemmingSpriteKind::Splatting,
-                MotionAction::Digging => LemmingSpriteKind::Digging,
-                MotionAction::Bashing => LemmingSpriteKind::Bashing,
-                MotionAction::Mining => LemmingSpriteKind::Mining,
-                MotionAction::Building => LemmingSpriteKind::Building,
-                MotionAction::Shrugging => LemmingSpriteKind::Shrugging,
-                MotionAction::Blocking => LemmingSpriteKind::Blocking,
-                MotionAction::Climbing => LemmingSpriteKind::Climbing,
-                MotionAction::Floating => LemmingSpriteKind::Umbrella,
-                MotionAction::Drowning => LemmingSpriteKind::Drowning,
-                MotionAction::Vaporizing => LemmingSpriteKind::Vaporizing,
-                MotionAction::Exiting => LemmingSpriteKind::Exiting,
-                MotionAction::Hoisting => LemmingSpriteKind::Hoisting,
-                MotionAction::OhNo => LemmingSpriteKind::OhNo,
-                MotionAction::Exploding => LemmingSpriteKind::Explosion,
-            };
-            let direction = if a.direction == MotionDirection::Left {
-                SpriteDirection::Left
-            } else {
-                SpriteDirection::Right
-            };
+            let (kind, direction) = actor_sprite(a.action, a.direction);
             let animation = sprites.for_sprite(kind, direction);
             let info = animation.info();
             let frame = animation.frame(usize::from(a.frame))?;
-            let mut pixels = Vec::with_capacity(usize::from(info.width) * usize::from(info.height));
-            for y in 0..usize::from(info.height) {
-                for x in 0..usize::from(info.width) {
-                    let p = frame.pixel(x, y).unwrap();
-                    pixels.push(if p.opaque { p.color } else { 128 });
-                }
-            }
             let x = i64::from(a.x) - i64::from(self.camera) - i64::from(info.foot_x);
             let y = i64::from(a.y) - i64::from(info.foot_y);
-            if let (Ok(x), Ok(y)) = (i32::try_from(x), i32::try_from(y)) {
-                blit(
-                    &mut output,
-                    &pixels,
-                    (usize::from(info.width), usize::from(info.height)),
-                    (x, y),
-                    &assets.palette,
-                );
+            if let (Ok(ox), Ok(oy)) = (i32::try_from(x), i32::try_from(y)) {
+                let (w, h) = (usize::from(info.width), usize::from(info.height));
+                for sy in 0..h {
+                    let dy = oy + sy as i32;
+                    if !(0..160).contains(&dy) {
+                        continue;
+                    }
+                    for sx in 0..w {
+                        let dx = ox + sx as i32;
+                        if !(0..WIDTH as i32).contains(&dx) {
+                            continue;
+                        }
+                        let p = frame.pixel(sx, sy).unwrap();
+                        if p.opaque {
+                            let at = (dy as usize * WIDTH + dx as usize) * 3;
+                            output[at..at + 3].copy_from_slice(&assets.palette[p.color as usize]);
+                        }
+                    }
+                }
             }
             if let Some(digit) = a.countdown_digit() {
                 let mut glyph = [128; 64];

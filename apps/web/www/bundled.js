@@ -32,6 +32,11 @@ export async function loadBundled(Bank, fetcher=fetch, required=false,progress=(
         require(response.ok,`${pin.name}: HTTP ${response.status}`);
         const bytes=await readDownload(response,pin.size,n=>{received[index]=n;report('loading');});
         require(bytes.length===pin.size,`${pin.name}: 파일 크기가 다릅니다.`);
+        if(globalThis.crypto?.subtle) {
+            const digest=await crypto.subtle.digest('SHA-256',bytes);
+            const hex=[...new Uint8Array(digest)].map(n=>n.toString(16).padStart(2,'0')).join('');
+            require(hex===pin.sha256,`${pin.name}: 파일 무결성(SHA-256)이 일치하지 않습니다.`);
+        }
         return [pin.name,bytes];
     }));
     const bank=new Bank();

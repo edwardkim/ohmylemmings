@@ -2,7 +2,8 @@ use crate::{
     render::{SelectedSkill, View},
     session::Session,
 };
-use lemmings_core::{InputCommand, InputSchedule, StartupCommand, TimedInput};
+use lemmings_core::{StartupCommand, TimedInput};
+use lemmings_game::input::{self as shared, HostAction, HostKey, PointerKind};
 use sdl2::{
     event::{Event, WindowEvent},
     keyboard::Keycode,
@@ -32,6 +33,39 @@ pub fn result_action(event: &Event) -> Option<crate::lifecycle::ResultAction> {
     }
 }
 
+fn map_key(key: Keycode) -> Option<HostKey> {
+    match key {
+        Keycode::B => Some(HostKey::Skill(SelectedSkill::Basher)),
+        Keycode::D => Some(HostKey::Skill(SelectedSkill::Digger)),
+        Keycode::M => Some(HostKey::Skill(SelectedSkill::Miner)),
+        Keycode::U => Some(HostKey::Skill(SelectedSkill::Builder)),
+        Keycode::F => Some(HostKey::Skill(SelectedSkill::Floater)),
+        Keycode::C => Some(HostKey::Skill(SelectedSkill::Climber)),
+        Keycode::E => Some(HostKey::Skill(SelectedSkill::Bomber)),
+        Keycode::K => Some(HostKey::Skill(SelectedSkill::Blocker)),
+        Keycode::Left => Some(HostKey::Left),
+        Keycode::Right => Some(HostKey::Right),
+        Keycode::Home => Some(HostKey::Home),
+        Keycode::End => Some(HostKey::End),
+        Keycode::Up => Some(HostKey::Up),
+        Keycode::Down => Some(HostKey::Down),
+        Keycode::Space => Some(HostKey::Space),
+        Keycode::N => Some(HostKey::Nuke),
+        Keycode::R => Some(HostKey::Restart),
+        Keycode::Return => Some(HostKey::Enter),
+        Keycode::Escape => Some(HostKey::Escape),
+        _ => None,
+    }
+}
+
+fn map_button(button: MouseButton) -> u8 {
+    match button {
+        MouseButton::Left => 0,
+        MouseButton::Right => 2,
+        _ => 1,
+    }
+}
+
 /// Return false on quit. Only gameplay commands enter the deterministic log.
 pub fn handle(
     event: Event,
@@ -41,320 +75,114 @@ pub fn handle(
     replaying: bool,
 ) -> Result<bool, Box<dyn Error>> {
     view.panel.capture_pending = true;
-    if session.result().is_some() {
-        view.panel.release();
-        if let Event::KeyDown {
-            keycode: Some(key), ..
-        } = event
-        {
-            match key {
-                Keycode::Left => view.scroll(-16, width),
-                Keycode::Right => view.scroll(16, width),
-                Keycode::Home => view.scroll(i32::MIN, width),
-                Keycode::End => view.scroll(i32::MAX, width),
-                _ => {}
-            }
-        }
-        return Ok(!matches!(
-            event,
-            Event::Quit { .. }
-                | Event::Window {
-                    win_event: WindowEvent::Close,
-                    ..
-                }
-                | Event::KeyDown {
-                    keycode: Some(Keycode::Escape),
-                    ..
-                }
-                | Event::MouseButtonDown {
-                    mouse_btn: MouseButton::Right,
-                    ..
-                }
-        ));
-    }
-    let replaying = replaying || session.result().is_some();
     match event {
         Event::Quit { .. }
         | Event::Window {
             win_event: WindowEvent::Close,
             ..
-        } => return Ok(false),
-        Event::MouseButtonDown {
-            mouse_btn: MouseButton::Right,
-            ..
-        } if session.result().is_some() => return Ok(false),
+        } => Ok(false),
         Event::Window {
             win_event: WindowEvent::FocusLost,
             ..
         } => {
-            view.panel.release();
-            view.panel.pointer = None;
-            view.selection = Default::default();
-            view.right_mouse = false;
+            shared::release(view);
+            Ok(true)
         }
         Event::MouseButtonDown {
-            mouse_btn: MouseButton::Right,
-            x,
-            y,
-            ..
-        } => {
-            view.panel.pointer = Some((x, y));
-            view.right_mouse = true;
-        }
-        Event::MouseButtonUp {
-            mouse_btn: MouseButton::Right,
-            x,
-            y,
-            ..
-        } => {
-            view.panel.pointer = Some((x, y));
-            view.right_mouse = false;
-        }
-        Event::MouseButtonUp {
-            mouse_btn: MouseButton::Left,
-            ..
-        } => view.panel.release(),
-        Event::MouseMotion {
-            x, y, mousestate, ..
-        } => {
-            view.panel.pointer = Some((x, y));
-            view.right_mouse = mousestate.right();
-            if !mousestate.left() {
-                view.panel.release();
-            }
-            if view.panel.dragging_map
-                && let Some(camera) = crate::panel::minimap_camera(x, y, width)
-            {
-                view.camera = camera;
-            }
-        }
-        Event::MouseButtonDown {
-            mouse_btn: MouseButton::Left,
+            mouse_btn,
             x,
             y,
             clicks,
             ..
-        } if (0..320).contains(&x) && (160..200).contains(&y) => {
-            view.panel.release();
-            view.panel.pointer = Some((x, y));
-            if let Some(camera) = crate::panel::minimap_camera(x, y, width) {
-                view.camera = camera;
-                view.panel.dragging_map = true;
-            } else if !replaying && let Some(button) = crate::panel::hit(x, y) {
-                use crate::panel::Button;
-                match button {
-                    Button::Skill(skill) => crate::panel::select_skill(session, view, skill, true),
-                    Button::Slower | Button::Faster => {
-                        view.panel.held_rate = Some(if button == Button::Faster { 1 } else { -1 });
-                        crate::panel::advance_input(session, view, false)?;
-                    }
-                    Button::Pause => {
-                        session.queue(if session.desired_paused() {
-                            InputCommand::Resume
-                        } else {
-                            InputCommand::Pause
-                        })?;
-                    }
-                    Button::Nuke
-                        if clicks >= 2
-                            && !session.desired_paused()
-                            && !session.scheduler.nuke_state().is_nuked =>
-                    {
-                        session.queue(InputCommand::Custom(StartupCommand::Nuke))?;
-                    }
-                    _ => {}
-                }
-            }
+        } => {
+            let action = shared::handle_pointer(
+                session,
+                view,
+                width,
+                replaying,
+                PointerKind::Down,
+                x,
+                y,
+                map_button(mouse_btn),
+                0,
+                clicks,
+            )?;
+            Ok(action != HostAction::Exit)
         }
-        Event::MouseButtonDown {
-            mouse_btn: MouseButton::Left,
-            x,
-            y,
-            ..
-        } if !replaying && (0..320).contains(&x) && (0..160).contains(&y) => {
-            view.panel.pointer = Some((x, y));
-            crate::pointer::refresh(session, view);
-            if let Some(request) = view
-                .selection
-                .assignment(crate::pointer::skill(view.selected_skill))
-            {
-                let command = if !request.right_click
-                    && request.secondary.is_none_or(|id| id == request.primary)
-                {
-                    crate::pointer::command(request.skill, request.primary)
-                } else {
-                    StartupCommand::AssignPointer(request)
-                };
-                session.queue(InputCommand::Custom(command))?;
-            }
+        Event::MouseButtonUp {
+            mouse_btn, x, y, ..
+        } => {
+            shared::handle_pointer(
+                session,
+                view,
+                width,
+                replaying,
+                PointerKind::Up,
+                x,
+                y,
+                map_button(mouse_btn),
+                0,
+                0,
+            )?;
+            Ok(true)
+        }
+        Event::MouseMotion {
+            x, y, mousestate, ..
+        } => {
+            let buttons = u8::from(mousestate.left()) | (u8::from(mousestate.right()) << 1);
+            shared::handle_pointer(
+                session,
+                view,
+                width,
+                replaying,
+                PointerKind::Move,
+                x,
+                y,
+                0,
+                buttons,
+                0,
+            )?;
+            Ok(true)
         }
         Event::KeyDown {
             keycode: Some(key),
             repeat,
             ..
-        } => match key {
-            Keycode::Escape => return Ok(false),
-            Keycode::B => crate::panel::select_skill(
-                session,
-                view,
-                SelectedSkill::Basher,
-                !repeat && !replaying,
-            ),
-            Keycode::D => crate::panel::select_skill(
-                session,
-                view,
-                SelectedSkill::Digger,
-                !repeat && !replaying,
-            ),
-            Keycode::M => crate::panel::select_skill(
-                session,
-                view,
-                SelectedSkill::Miner,
-                !repeat && !replaying,
-            ),
-            Keycode::U => crate::panel::select_skill(
-                session,
-                view,
-                SelectedSkill::Builder,
-                !repeat && !replaying,
-            ),
-            Keycode::F => crate::panel::select_skill(
-                session,
-                view,
-                SelectedSkill::Floater,
-                !repeat && !replaying,
-            ),
-            Keycode::C => crate::panel::select_skill(
-                session,
-                view,
-                SelectedSkill::Climber,
-                !repeat && !replaying,
-            ),
-            Keycode::E => crate::panel::select_skill(
-                session,
-                view,
-                SelectedSkill::Bomber,
-                !repeat && !replaying,
-            ),
-            Keycode::K => crate::panel::select_skill(
-                session,
-                view,
-                SelectedSkill::Blocker,
-                !repeat && !replaying,
-            ),
-            Keycode::Left => view.scroll(-16, width),
-            Keycode::Right => view.scroll(16, width),
-            Keycode::Home => view.scroll(i32::MIN, width),
-            Keycode::End => view.scroll(i32::MAX, width),
-            Keycode::Space if !repeat && !replaying => {
-                let command = if session.desired_paused() {
-                    InputCommand::Resume
+        } => {
+            if let Some(host_key) = map_key(key) {
+                let action = shared::handle_key(session, view, width, replaying, host_key, repeat)?;
+                Ok(action != HostAction::Exit)
+            } else {
+                if session.result().is_some() {
+                    shared::release(view);
                 } else {
-                    InputCommand::Pause
-                };
-                session.queue(command)?;
+                    crate::pointer::refresh(session, view);
+                }
+                Ok(true)
             }
-            Keycode::N if !repeat && !replaying && !session.desired_paused() => {
-                session.queue(InputCommand::Custom(StartupCommand::Nuke))?;
+        }
+        _ => {
+            if session.result().is_some() {
+                shared::release(view);
+            } else {
+                crate::pointer::refresh(session, view);
             }
-            Keycode::Up | Keycode::Down if !replaying => {
-                let old = session.desired_rate();
-                let initial = session.scheduler.config().initial_release_rate;
-                let rate = if key == Keycode::Up {
-                    old.saturating_add(1).min(99)
-                } else {
-                    old.saturating_sub(1).max(initial)
-                };
-                session.queue(InputCommand::Custom(StartupCommand::SetReleaseRate(rate)))?;
-            }
-            _ => {}
-        },
-        _ => {}
+            Ok(true)
+        }
     }
-    crate::pointer::refresh(session, view);
-    Ok(true)
 }
+
 pub fn parse_replay(
     text: &str,
     steps: Option<u64>,
 ) -> Result<Vec<TimedInput<StartupCommand>>, Box<dyn Error>> {
-    let mut result = Vec::new();
-    for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        let words: Vec<_> = line.split_whitespace().collect();
-        if words.len() < 3 {
-            return Err(
-                "replay line: CONTROL_STEP SEQUENCE Pause|Resume|SetReleaseRate [RATE]".into(),
-            );
-        }
-        let control_step = words[0].parse()?;
-        let sequence = words[1].parse()?;
-        let command = match words[2..] {
-            ["Pause"] => InputCommand::Pause,
-            ["Nuke"] => InputCommand::Custom(StartupCommand::Nuke),
-            ["Resume"] => InputCommand::Resume,
-            ["AssignDigger", id] => InputCommand::Custom(StartupCommand::AssignDigger(id.parse()?)),
-            ["AssignBasher", id] => InputCommand::Custom(StartupCommand::AssignBasher(id.parse()?)),
-            ["AssignMiner", id] => InputCommand::Custom(StartupCommand::AssignMiner(id.parse()?)),
-            ["AssignBuilder", id] => {
-                InputCommand::Custom(StartupCommand::AssignBuilder(id.parse()?))
-            }
-            ["AssignFloater", id] => {
-                InputCommand::Custom(StartupCommand::AssignFloater(id.parse()?))
-            }
-            ["AssignClimber", id] => {
-                InputCommand::Custom(StartupCommand::AssignClimber(id.parse()?))
-            }
-            ["AssignBomber", id] => InputCommand::Custom(StartupCommand::AssignBomber(id.parse()?)),
-            ["AssignBlocker", id] => {
-                InputCommand::Custom(StartupCommand::AssignBlocker(id.parse()?))
-            }
-            ["AssignPointer", skill, primary, secondary, right_click] => {
-                use lemmings_core::AssignmentSkill::*;
-                let skill = match skill {
-                    "Climber" => Climber,
-                    "Floater" => Floater,
-                    "Bomber" => Bomber,
-                    "Blocker" => Blocker,
-                    "Builder" => Builder,
-                    "Basher" => Basher,
-                    "Miner" => Miner,
-                    "Digger" => Digger,
-                    _ => return Err("unknown pointer skill".into()),
-                };
-                InputCommand::Custom(StartupCommand::AssignPointer(
-                    lemmings_core::PointerAssignment {
-                        skill,
-                        primary: primary.parse()?,
-                        secondary: if secondary == "-" {
-                            None
-                        } else {
-                            Some(secondary.parse()?)
-                        },
-                        right_click: right_click.parse()?,
-                    },
-                ))
-            }
-            ["SetReleaseRate", rate] => {
-                InputCommand::Custom(StartupCommand::SetReleaseRate(rate.parse()?))
-            }
-            _ => return Err("unknown replay command or argument".into()),
-        };
-        if steps.is_some_and(|end| control_step >= end) {
-            return Err("replay input outside requested run".into());
-        }
-        result.push(TimedInput {
-            control_step,
-            sequence,
-            command,
-        });
-    }
-    InputSchedule::new(&result)?;
-    Ok(result)
+    lemmings_game::replay::parse_replay(text, steps)
 }
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::assets::Assets;
+    use lemmings_core::InputCommand;
     use sdl2::keyboard::Mod;
     #[test]
     fn browser_input_matches_sdl_state_maps_selection_and_frames_for_all_skills() {

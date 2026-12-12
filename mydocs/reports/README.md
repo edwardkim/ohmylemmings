@@ -1,5 +1,11 @@
 # 작업 결과 보고서
 
+- [#364 거대 모듈 분해·호스트 입력 통합·중복 코드 정리](issue-364_refactoring_deduplication.md): `lemmings_game::{input,replay}` 통합, `main.rs`/`audio.rs`/`hd/scene.rs`/`session.rs` 분해, 공용 상수/오류 체인 정비.
+
+- [#363 렌더링·시뮬레이션·오디오 핫패스 성능 최적화](issue-363_hot_path_performance.md): OPL2 비트 일치 최적화·`OwnedTerrainMask`·HD/WebGPU 캐싱·배칭·스칼라 WASM 조회.
+
+- [#362 코어·오디오·HD·호스트 상태 정확성 버그 수정](issue-362_correctness_fixes.md): 마스크 인덱스·일시정지/Nuke·AdLib 믹스·HD 원자 리셋·JSON 이스케이프·Desktop/Web 호스트 버그 수정.
+
 - [#252 v0.3.5 재질 개선 배포](issue-252_release_v035.md)
 
 - [#249 HD 지형·지물 공통 품질](issue-249_hd_material_quality.md): 강철/계단·지물/특수 배경 보간·결정 표지, 전체 자산/120초기 장면 점검.

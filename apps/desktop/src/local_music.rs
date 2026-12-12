@@ -117,6 +117,8 @@ fn decode(path: &Path, rate: u32, sender: &SyncSender<Message>) -> Result<bool, 
         .map_err(|e| e.to_string())?;
     let mut resampler = Resampler::new(rate);
     let mut output = Vec::with_capacity(CHUNK);
+    let mut pcm_cache: Option<(usize, symphonia::core::audio::SignalSpec, SampleBuffer<f32>)> =
+        None;
     let mut frames = 0usize;
     loop {
         let packet = match format.next_packet() {
@@ -130,15 +132,25 @@ fn decode(path: &Path, rate: u32, sender: &SyncSender<Message>) -> Result<bool, 
             continue;
         }
         let audio = decoder.decode(&packet).map_err(|e| e.to_string())?;
-        let channels = audio.spec().channels.count();
-        let input_rate = audio.spec().rate;
-        if !(1..=2).contains(&channels)
-            || !(8000..=192000).contains(&input_rate)
-            || audio.capacity() > 8192
+        let spec = *audio.spec();
+        let capacity = audio.capacity();
+        let channels = spec.channels.count();
+        let input_rate = spec.rate;
+        if !(1..=2).contains(&channels) || !(8000..=192000).contains(&input_rate) || capacity > 8192
         {
             return Err("Unsupported MP3 audio format".into());
         }
-        let mut pcm = SampleBuffer::<f32>::new(audio.capacity() as u64, *audio.spec());
+        let pcm = match &mut pcm_cache {
+            Some((cap, cached_spec, buf)) if *cap >= capacity && *cached_spec == spec => buf,
+            _ => {
+                pcm_cache = Some((
+                    capacity,
+                    spec,
+                    SampleBuffer::<f32>::new(capacity as u64, spec),
+                ));
+                &mut pcm_cache.as_mut().expect("cached sample buffer").2
+            }
+        };
         pcm.copy_interleaved_ref(audio);
         for samples in pcm.samples().chunks_exact(channels) {
             let frame = [samples[0], samples[channels - 1]];

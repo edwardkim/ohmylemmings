@@ -49,13 +49,13 @@ pub fn pick(window: &mut Window, current: Option<&Path>) -> Result<Option<PathBu
         dialog = dialog.set_directory(folder);
     }
     let selected = dialog.pick_file();
-    let restored = if fullscreen != FullscreenType::Off {
-        window.set_fullscreen(fullscreen)
-    } else {
-        Ok(())
-    };
+    if fullscreen != FullscreenType::Off
+        && let Err(error) = window.set_fullscreen(fullscreen)
+    {
+        eprintln!("Could not restore fullscreen after MP3 dialog: {error}");
+    }
     window.raise();
-    restored.map(|_| selected)
+    Ok(selected)
 }
 
 #[cfg(test)]

@@ -18,7 +18,9 @@ impl Actor {
     /// AssignDigger tests the primary's cached ObjectBelow before its
     /// secondary branch; the secondary's own steel code does not veto it.
     pub fn assign_digger_secondary(&mut self, remaining: &mut u16, primary: ActorState) -> bool {
-        self.assign_digger_check(remaining, |_, _| primary.object_below == 137)
+        self.assign_digger_check(remaining, |_, _| {
+            primary.object_below == crate::OBJECT_STEEL
+        })
     }
     fn assign_digger_check(
         &mut self,

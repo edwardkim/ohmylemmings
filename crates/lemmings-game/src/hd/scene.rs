@@ -1,18 +1,20 @@
 //! Shared HD draw list and revisioned texture cache. Hosts upload changed textures
 //! and composite them; this module never performs I/O, advances time or writes a run.
+mod hud;
+mod objects;
+mod terrain;
+
 use super::{
-    Control,
     assets::{AssetFrame, AssetKey, AssetPack},
     font, snapshot, surface,
     ui::{self, Ink},
 };
-use crate::{Assets, LevelRun, assets::object_frame, panel};
+use crate::{Assets, LevelRun, panel};
 use lemmings_core::{MotionAction, MotionDirection};
 use lemmings_resources::{
-    GroundObject, LemmingAnimationInfo, LemmingSpriteKind, LemmingSprites, ObjectPlacement,
-    SpriteDirection,
+    GroundObject, LemmingAnimationInfo, LemmingSprites, ObjectPlacement, SpriteDirection,
 };
-use std::error::Error;
+use std::{collections::HashMap, error::Error, rc::Rc};
 
 const CHUNK: usize = 32;
 #[derive(Debug)]
@@ -36,6 +38,15 @@ impl Texture {
             self.width = width;
             self.height = height;
             self.rgba = rgba;
+            self.revision = self.revision.wrapping_add(1).max(1);
+        }
+    }
+    fn replace_from_slice(&mut self, width: u32, height: u32, rgba: &[u8]) {
+        if self.width != width || self.height != height || self.rgba.as_slice() != rgba {
+            self.width = width;
+            self.height = height;
+            self.rgba.clear();
+            self.rgba.extend_from_slice(rgba);
             self.revision = self.revision.wrapping_add(1).max(1);
         }
     }
@@ -97,20 +108,32 @@ impl Draw {
         }
     }
 }
+#[derive(PartialEq, Eq)]
+enum ObjectCacheKey {
+    Plain(usize),
+    OnTerrain(usize, u64),
+    NoOverwrite(usize, u64, Vec<usize>),
+}
 struct Object {
     placement: ObjectPlacement,
     meta: GroundObject,
     set: u8,
-    frames: Vec<Vec<u8>>,
+    frames: Rc<Vec<Vec<u8>>>,
     texture: usize,
-    last: Option<(usize, u64, Vec<usize>)>,
+    last: Option<ObjectCacheKey>,
 }
 pub struct Renderer {
     textures: Vec<Texture>,
     frames: Vec<AssetFrame>,
+    frame_index: HashMap<AssetKey, usize>,
     base: usize,
     fallback_frames: Vec<AssetFrame>,
+    fallback_index: HashMap<AssetKey, usize>,
     objects: Vec<Object>,
+    occupied_scratch: Vec<u8>,
+    chunk_scratch: Vec<u8>,
+    static_ui_ready: bool,
+    static_ui_base: usize,
     width: usize,
     height: usize,
     chunks_x: usize,
@@ -143,14 +166,58 @@ pub struct Renderer {
     reticle: usize,
 }
 impl Renderer {
+    fn ensure_static_ui(&mut self) {
+        if self.static_ui_ready
+            && self.font == self.base
+            && self.textures.len() >= self.static_ui_base
+        {
+            return;
+        }
+        self.textures.truncate(self.base);
+        self.font = self.textures.len();
+        for rgb in font::COLORS {
+            let rgba = font::ALPHA
+                .iter()
+                .flat_map(|&a| [rgb[0], rgb[1], rgb[2], a])
+                .collect();
+            self.textures
+                .push(Texture::new(font::WIDTH, font::HEIGHT, rgba));
+        }
+        self.skin = self.textures.len();
+        self.textures
+            .push(Texture::new(ui::SKIN_WIDTH, ui::SKIN_HEIGHT, ui::skin()));
+        self.reticle = self.textures.len();
+        for unavailable in [false, true] {
+            self.textures.push(Texture::new(
+                super::feedback::SIZE,
+                super::feedback::SIZE,
+                super::feedback::reticle(unavailable),
+            ));
+        }
+        self.static_ui_base = self.textures.len();
+        self.static_ui_ready = true;
+    }
+    fn hd_frame(&self, key: AssetKey) -> Option<&AssetFrame> {
+        if self.frame_index.len() == self.frames.len() {
+            self.frame_index.get(&key).map(|&i| &self.frames[i])
+        } else {
+            self.frames.iter().find(|f| f.key == key)
+        }
+    }
     pub fn fallback() -> Self {
         Self {
             textures: Vec::new(),
             frames: Vec::new(),
+            frame_index: HashMap::new(),
             base: 0,
             reticle: 0,
             fallback_frames: Vec::new(),
+            fallback_index: HashMap::new(),
             objects: Vec::new(),
+            occupied_scratch: Vec::new(),
+            chunk_scratch: Vec::new(),
+            static_ui_ready: false,
+            static_ui_base: 0,
             width: 0,
             height: 0,
             chunks_x: 0,
@@ -187,9 +254,12 @@ impl Renderer {
         let mut result = Self::fallback();
         for atlas in pack.atlases() {
             let mut rgba = atlas.rgba().to_vec();
-            for p in rgba.chunks_exact_mut(4) {
-                if p[3] <= atlas.alpha_cutoff() {
-                    p[3] = 0;
+            let cutoff = atlas.alpha_cutoff();
+            if cutoff > 0 {
+                for p in rgba.chunks_exact_mut(4) {
+                    if p[3] <= cutoff {
+                        p[3] = 0;
+                    }
                 }
             }
             result
@@ -197,7 +267,14 @@ impl Renderer {
                 .push(Texture::new(atlas.width(), atlas.height(), rgba));
         }
         result.frames = pack.frames().to_vec();
+        result.frame_index = result
+            .frames
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (f.key, i))
+            .collect();
         result.base = result.textures.len();
+        result.ensure_static_ui();
         Ok(result)
     }
     pub fn textures(&self) -> &[Texture] {
@@ -265,59 +342,32 @@ impl Renderer {
     }
     fn select_material(&mut self, set: u8, special: bool) {
         self.material = (!special
-            && AssetKey::material(set).is_some_and(|key| self.frames.iter().any(|f| f.key == key)))
+            && AssetKey::material(set).is_some_and(|key| self.hd_frame(key).is_some()))
         .then_some(set);
     }
     fn select_special(&mut self, set: Option<u8>) {
-        self.special = set.filter(|&set| {
-            self.frames
-                .iter()
-                .any(|f| f.key == AssetKey::Special { set })
-        });
+        self.special = set.filter(|&set| self.hd_frame(AssetKey::Special { set }).is_some());
     }
     pub fn reset(&mut self, assets: &Assets) -> Result<(), Box<dyn Error>> {
         if assets.width == 0 || assets.width > 4096 || assets.height != 160 {
             return Err("unsupported HD world dimensions".into());
         }
-        self.textures.truncate(self.base);
-        self.font = self.textures.len();
-        for rgb in font::COLORS {
-            let rgba = font::ALPHA
-                .iter()
-                .flat_map(|&a| [rgb[0], rgb[1], rgb[2], a])
-                .collect();
-            self.textures
-                .push(Texture::new(font::WIDTH, font::HEIGHT, rgba));
-        }
-        self.skin = self.textures.len();
-        self.textures
-            .push(Texture::new(ui::SKIN_WIDTH, ui::SKIN_HEIGHT, ui::skin()));
-        self.fallback_frames.clear();
-        self.reticle = self.textures.len();
-        for unavailable in [false, true] {
-            self.textures.push(Texture::new(
-                super::feedback::SIZE,
-                super::feedback::SIZE,
-                super::feedback::reticle(unavailable),
-            ));
-        }
-        self.objects.clear();
-        self.hd_portals.clear();
-        self.source_portals.clear();
-        self.hd_exit_effects.clear();
-        self.source_exit_effects.clear();
-        self.hd_hazards.clear();
-        self.source_hazards.clear();
-        self.hd_traps.clear();
-        self.source_traps.clear();
-        self.hd_decor.clear();
-        self.source_decor.clear();
-        self.missing.clear();
-        self.width = assets.width;
-        self.height = assets.height;
-        self.initial = assets.hd_terrain()?;
+        // Validate and decode all fallible inputs before mutating `self` so an
+        // error leaves the previous renderer state intact.
+        let initial = assets.hd_terrain()?;
         let sprites = LemmingSprites::parse(&assets.sprites)?;
-        let texture = self.textures.len();
+        let need_static_ui = !(self.static_ui_ready
+            && self.font == self.base
+            && self.textures.len() >= self.static_ui_base);
+        let level_base = if need_static_ui {
+            self.base + font::COLORS.len() + 1 + 2
+        } else {
+            self.static_ui_base
+        };
+        let mut new_textures = Vec::new();
+        let fallback_tex = level_base + new_textures.len();
+        let mut fallback_frames = Vec::new();
+        let mut fallback_index = HashMap::new();
         let mut atlas = vec![0u8; 1024 * 352 * 4];
         let mut tile = 0;
         for slot in 0..28 {
@@ -337,12 +387,14 @@ impl Renderer {
                         }
                     }
                 }
-                self.fallback_frames.push(AssetFrame {
-                    key: AssetKey::Actor {
-                        slot: slot as u8,
-                        frame,
-                    },
-                    atlas: texture as u16,
+                let key = AssetKey::Actor {
+                    slot: slot as u8,
+                    frame,
+                };
+                fallback_index.insert(key, fallback_frames.len());
+                fallback_frames.push(AssetFrame {
+                    key,
+                    atlas: fallback_tex as u16,
                     rect: [x as u32, y as u32, info.width.into(), info.height.into()],
                     display: [u16::from(info.width) * 6, u16::from(info.height) * 6],
                     anchor: [i16::from(info.foot_x) * 6, i16::from(info.foot_y) * 6],
@@ -350,40 +402,50 @@ impl Renderer {
                 tile += 1;
             }
         }
-        self.textures.push(Texture::new(1024, 352, atlas));
-        self.select_material(0, false);
-        self.select_special(None);
+        new_textures.push(Texture::new(1024, 352, atlas));
+        let mut objects = Vec::new();
+        let mut decoded_objects: HashMap<u8, Rc<Vec<Vec<u8>>>> = HashMap::new();
+        let mut material_set = (0u8, false);
+        let mut special_set = None;
         if let Some((set, level, ground, images)) = assets.hd_art()? {
-            self.select_material(set, level.header().special_graphic_set().is_some());
-            self.select_special(level.header().special_graphic_set());
+            material_set = (set, level.header().special_graphic_set().is_some());
+            special_set = level.header().special_graphic_set();
             // HD keys select object art, including arrows clipped to current
             // terrain. Original trigger masks never select terrain color.
             for placement in level.objects() {
                 let meta = ground
                     .object(placement.id as usize)
                     .ok_or("object metadata")?;
-                let animation = images
-                    .object(placement.id as usize)?
-                    .ok_or("object frames")?;
-                let mut frames = Vec::new();
-                for frame in 0..meta.frame_count {
-                    let image = animation.frame(frame as usize)?;
-                    let mut rgba = vec![0; meta.width as usize * meta.height as usize * 4];
-                    for y in 0..meta.height as usize {
-                        for x in 0..meta.width as usize {
-                            let p = image.pixel(x, y).ok_or("object pixel")?;
-                            if p.opaque {
-                                let at = (y * meta.width as usize + x) * 4;
-                                rgba[at..at + 3].copy_from_slice(&assets.palette[p.color as usize]);
-                                rgba[at + 3] = 255;
+                let frames = if let Some(cached) = decoded_objects.get(&placement.id) {
+                    Rc::clone(cached)
+                } else {
+                    let animation = images
+                        .object(placement.id as usize)?
+                        .ok_or("object frames")?;
+                    let mut frames = Vec::with_capacity(usize::from(meta.frame_count));
+                    for frame in 0..meta.frame_count {
+                        let image = animation.frame(frame as usize)?;
+                        let mut rgba = vec![0; meta.width as usize * meta.height as usize * 4];
+                        for y in 0..meta.height as usize {
+                            for x in 0..meta.width as usize {
+                                let p = image.pixel(x, y).ok_or("object pixel")?;
+                                if p.opaque {
+                                    let at = (y * meta.width as usize + x) * 4;
+                                    rgba[at..at + 3]
+                                        .copy_from_slice(&assets.palette[p.color as usize]);
+                                    rgba[at + 3] = 255;
+                                }
                             }
                         }
+                        frames.push(rgba);
                     }
-                    frames.push(rgba);
-                }
-                let texture = self.textures.len();
-                self.textures.push(Texture::new(1, 1, vec![0; 4]));
-                self.objects.push(Object {
+                    let rc = Rc::new(frames);
+                    decoded_objects.insert(placement.id, Rc::clone(&rc));
+                    rc
+                };
+                let texture = level_base + new_textures.len();
+                new_textures.push(Texture::new(1, 1, vec![0; 4]));
+                objects.push(Object {
                     placement,
                     meta,
                     set,
@@ -393,20 +455,49 @@ impl Renderer {
                 });
             }
         }
-        self.chunks_x = self.width.div_ceil(CHUNK);
-        self.chunks_y = self.height.div_ceil(CHUNK);
-        self.chunk_base = self.textures.len();
-        self.dirty = vec![true; self.chunks_x * self.chunks_y];
-        for _ in 0..self.dirty.len() {
+        let chunks_x = assets.width.div_ceil(CHUNK);
+        let chunks_y = assets.height.div_ceil(CHUNK);
+        let chunk_base = level_base + new_textures.len();
+        let dirty = vec![true; chunks_x * chunks_y];
+        for _ in 0..dirty.len() {
             let mut texture = Texture::new(1, 1, vec![0; 4]);
             texture.revision = 0;
-            self.textures.push(texture);
+            new_textures.push(texture);
         }
+        let mini = level_base + new_textures.len();
+        new_textures.push(Texture::new(248, 88, vec![0; 248 * 88 * 4]));
+        // Commit all prepared state atomically.
+        self.ensure_static_ui();
+        debug_assert_eq!(self.static_ui_base, level_base);
+        self.textures.truncate(level_base);
+        self.textures.extend(new_textures);
+        self.fallback_frames = fallback_frames;
+        self.fallback_index = fallback_index;
+        self.objects = objects;
+        self.hd_portals.clear();
+        self.source_portals.clear();
+        self.hd_exit_effects.clear();
+        self.source_exit_effects.clear();
+        self.hd_hazards.clear();
+        self.source_hazards.clear();
+        self.hd_traps.clear();
+        self.source_traps.clear();
+        self.hd_decor.clear();
+        self.source_decor.clear();
+        self.missing.clear();
+        self.drawn_hd.clear();
+        self.width = assets.width;
+        self.height = assets.height;
+        self.initial = initial;
+        self.select_material(material_set.0, material_set.1);
+        self.select_special(special_set);
+        self.chunks_x = chunks_x;
+        self.chunks_y = chunks_y;
+        self.chunk_base = chunk_base;
+        self.dirty = dirty;
         self.old_mask = vec![255; self.width * self.height];
         self.old_bricks = self.old_mask.clone();
-        self.mini = self.textures.len();
-        self.textures
-            .push(Texture::new(248, 88, vec![0; 248 * 88 * 4]));
+        self.mini = mini;
         self.epoch = self.epoch.wrapping_add(1);
         Ok(())
     }
@@ -438,379 +529,6 @@ impl Renderer {
             ],
         });
     }
-    fn terrain(
-        &mut self,
-        mask: &[u8],
-        bricks: &[u8],
-        steel: &[u8],
-        camera: i32,
-        out: &mut Vec<Draw>,
-    ) -> Result<(), Box<dyn Error>> {
-        if mask.len() != self.old_mask.len()
-            || bricks.len() != mask.len()
-            || steel.len() != mask.len()
-        {
-            return Err("HD mask length".into());
-        }
-        let mut changed = false;
-        for i in 0..mask.len() {
-            if mask[i] != self.old_mask[i] || bricks[i] != self.old_bricks[i] {
-                // A cut changes edge lighting up to two cells away, including
-                // the adjacent cached chunk at a boundary.
-                let (x, y) = (i % self.width, i / self.width);
-                for cy in y.saturating_sub(2) / CHUNK..=(y + 2).min(self.height - 1) / CHUNK {
-                    for cx in x.saturating_sub(2) / CHUNK..=(x + 2).min(self.width - 1) / CHUNK {
-                        self.dirty[cy * self.chunks_x + cx] = true;
-                    }
-                }
-                changed = true;
-            }
-        }
-        if changed {
-            self.old_mask.copy_from_slice(mask);
-            self.old_bricks.copy_from_slice(bricks);
-            self.epoch = self.epoch.wrapping_add(1);
-        }
-        let material = self
-            .material
-            .and_then(AssetKey::material)
-            .and_then(|key| self.frames.iter().find(|f| f.key == key))
-            .copied();
-        let special = self
-            .special
-            .and_then(|set| {
-                self.frames
-                    .iter()
-                    .find(|f| f.key == AssetKey::Special { set })
-            })
-            .copied();
-        if let Some(frame) = material {
-            let texture = &self.textures[frame.atlas as usize];
-            if self.surface.as_ref().is_none_or(|(cached, revision, _)| {
-                *cached != frame || *revision != texture.revision
-            }) {
-                self.surface = Some((
-                    frame,
-                    texture.revision,
-                    surface::Material::new(texture, frame),
-                ));
-            }
-        } else {
-            self.surface = None;
-        }
-        for cy in 0..self.chunks_y {
-            for cx in 0..self.chunks_x {
-                let x = cx * CHUNK;
-                let y = cy * CHUNK;
-                let w = CHUNK.min(self.width - x);
-                let h = CHUNK.min(self.height - y);
-                if x as i32 + w as i32 <= camera || x as i32 >= camera + 320 {
-                    continue;
-                }
-                let id = cy * self.chunks_x + cx;
-                let texture = self.chunk_base + id;
-                if self.dirty[id] {
-                    let mut rgba = vec![0; w * h * 36 * 4];
-                    for py in 0..h * 6 {
-                        for px in 0..w * 6 {
-                            let wx = x + px / 6;
-                            let wy = y + py / 6;
-                            let i = wy * self.width + wx;
-                            if mask[i] == 0 {
-                                continue;
-                            }
-                            let color = if bricks[i] != 0 {
-                                surface::shade(
-                                    surface::masonry_pixel(x * 6 + px, y * 6 + py),
-                                    mask,
-                                    self.width,
-                                    x * 6 + px,
-                                    y * 6 + py,
-                                )
-                            } else if steel[i] != 0 {
-                                surface::shade(
-                                    surface::shade(
-                                        surface::steel_pixel(
-                                            x * 6 + px,
-                                            y * 6 + py,
-                                            self.material.unwrap_or(0),
-                                        ),
-                                        steel,
-                                        self.width,
-                                        x * 6 + px,
-                                        y * 6 + py,
-                                    ),
-                                    mask,
-                                    self.width,
-                                    x * 6 + px,
-                                    y * 6 + py,
-                                )
-                            } else if let Some(r) = special.filter(|_| (304..1264).contains(&wx)) {
-                                // VGASPEC is960x160 at x304 (terrain.rs). Sample in
-                                // world HD coordinates so scrolling/chunk edits never rephase it.
-                                let source = &self.textures[r.atlas as usize];
-                                let mut color = surface::sample_rgba(
-                                    source,
-                                    r.rect,
-                                    x * 6 + px - 304 * 6,
-                                    y * 6 + py,
-                                    [960 * 6, 160 * 6],
-                                );
-                                color[3] = 255;
-                                color
-                            } else if let Some((_, _, surface)) = &self.surface {
-                                surface::contour(
-                                    surface::shade(
-                                        surface.pixel(x * 6 + px, y * 6 + py),
-                                        mask,
-                                        self.width,
-                                        x * 6 + px,
-                                        y * 6 + py,
-                                    ),
-                                    mask,
-                                    self.width,
-                                    x * 6 + px,
-                                    y * 6 + py,
-                                    self.material.unwrap_or(0),
-                                )
-                            } else {
-                                let mut c = self.initial[i];
-                                c[3] = 255;
-                                c
-                            };
-                            let at = (py * w * 6 + px) * 4;
-                            rgba[at..at + 4].copy_from_slice(&color);
-                        }
-                    }
-                    self.textures[texture].replace((w * 6) as u32, (h * 6) as u32, rgba);
-                    self.dirty[id] = false;
-                    self.terrain_rebuilds += 1;
-                }
-                out.push(Draw::Blit {
-                    texture,
-                    source: [0, 0, (w * 6) as u32, (h * 6) as u32],
-                    dest: [
-                        (x as i32 - camera) * 6,
-                        y as i32 * 6,
-                        (w * 6) as i32,
-                        (h * 6) as i32,
-                    ],
-                });
-            }
-        }
-        if changed {
-            let mut rgba = vec![0; 248 * 88 * 4];
-            for y in 0..88 {
-                for x in 0..248 {
-                    let wx = x * self.width / 248;
-                    let wy = y * self.height / 88;
-                    let solid = mask[wy * self.width + wx] != 0;
-                    let at = (y * 248 + x) * 4;
-                    rgba[at..at + 4].copy_from_slice(if solid {
-                        &[146, 183, 134, 255]
-                    } else {
-                        &[15, 28, 33, 255]
-                    });
-                }
-            }
-            self.textures[self.mini].replace(248, 88, rgba);
-        }
-        Ok(())
-    }
-    fn objects(
-        &mut self,
-        run: &LevelRun,
-        camera: i32,
-        out: &mut Vec<Draw>,
-    ) -> Result<(), Box<dyn Error>> {
-        self.hd_portals.clear();
-        self.source_portals.clear();
-        self.hd_exit_effects.clear();
-        self.source_exit_effects.clear();
-        self.hd_hazards.clear();
-        self.source_hazards.clear();
-        self.hd_traps.clear();
-        self.source_traps.clear();
-        self.hd_decor.clear();
-        self.source_decor.clear();
-        let mask = run.session.render_terrain();
-        let mut occupied = mask.to_vec();
-        let mut compact = 0;
-        let mut selected = Vec::new();
-        for o in &self.objects {
-            let trap = compact;
-            if o.placement.id != 1 {
-                compact += 1;
-            }
-            let frame = if o.placement.id != 1 && o.meta.trigger_effect == 4 && trap < 16 {
-                run.session.traps()[trap].map(|t| t.frame() as usize)
-            } else {
-                None
-            }
-            .unwrap_or_else(|| {
-                object_frame(
-                    o.placement.id == 1,
-                    o.meta.animation_loops(),
-                    o.meta.first_frame as usize,
-                    o.meta.frame_count as usize,
-                    run.session.scheduler.step_state().iteration,
-                )
-            });
-            selected.push(frame);
-        }
-        for on_terrain in [true, false] {
-            for index in 0..self.objects.len() {
-                let o = &mut self.objects[index];
-                let p = o.placement;
-                if p.flags.only_on_terrain != on_terrain {
-                    continue;
-                }
-                let frame = selected[index];
-                let original = o.frames.get(frame).ok_or("object frame out of range")?;
-                let hd = self.frames.iter().find(|f| {
-                    f.key
-                        == AssetKey::Object {
-                            set: o.set,
-                            id: p.id,
-                            frame: frame as u16,
-                        }
-                });
-                if p.id <= 1 {
-                    let key = (o.set, p.id, frame as u16);
-                    if hd.is_some() {
-                        self.hd_portals.push(key);
-                    } else {
-                        self.source_portals.push(key);
-                    }
-                }
-                if super::assets::exit_effect_frame_count(o.set, p.id).is_some() {
-                    let key = (o.set, p.id, frame as u16);
-                    if hd.is_some() {
-                        self.hd_exit_effects.push(key);
-                    } else {
-                        self.source_exit_effects.push(key);
-                    }
-                }
-                if super::assets::hazard_frame_count(o.set, p.id).is_some() {
-                    let key = (o.set, p.id, frame as u16);
-                    if hd.is_some() {
-                        self.hd_hazards.push(key);
-                    } else {
-                        self.source_hazards.push(key);
-                    }
-                }
-                if super::assets::trap_frame_count(o.set, p.id).is_some() {
-                    let key = (o.set, p.id, frame as u16);
-                    if hd.is_some() {
-                        self.hd_traps.push(key);
-                    } else {
-                        self.source_traps.push(key);
-                    }
-                }
-                if super::assets::decor_frame_count(o.set, p.id).is_some() {
-                    let key = (o.set, p.id, frame as u16);
-                    if hd.is_some() {
-                        self.hd_decor.push(key);
-                    } else {
-                        self.source_decor.push(key);
-                    }
-                }
-                let (w, h, ax, ay) = hd.map_or(
-                    (o.meta.width as usize * 6, o.meta.height as usize * 6, 0, 0),
-                    |f| {
-                        (
-                            f.display[0] as usize,
-                            f.display[1] as usize,
-                            i32::from(f.anchor[0]),
-                            i32::from(f.anchor[1]),
-                        )
-                    },
-                );
-                let origin_x = p.x * 6 - ax;
-                let origin_y = if p.flags.upside_down {
-                    i32::from(p.y) * 6 + i32::from(o.meta.height) * 6 - h as i32 + ay
-                } else {
-                    i32::from(p.y) * 6 - ay
-                };
-                // Flags operate on the original logical drawing provenance. Atlas
-                // color/alpha never becomes physical terrain or a trigger.
-                if o.last.as_ref().is_none_or(|(f, e, phases)| {
-                    *f != frame || *e != self.epoch || phases != &selected
-                }) {
-                    let mut rgba = vec![0; w * h * 4];
-                    for y in 0..h {
-                        for x in 0..w {
-                            let world_x = (origin_x + x as i32).div_euclid(6);
-                            let world_y = (origin_y + y as i32).div_euclid(6);
-                            if world_x < 0
-                                || world_y < 0
-                                || world_x >= self.width as i32
-                                || world_y >= self.height as i32
-                            {
-                                continue;
-                            }
-                            let at = world_y as usize * self.width + world_x as usize;
-                            if if p.flags.only_on_terrain {
-                                mask[at] == 0
-                            } else {
-                                p.flags.no_overwrite && occupied[at] != 0
-                            } {
-                                continue;
-                            }
-                            let sy = if p.flags.upside_down { h - 1 - y } else { y };
-                            let color = if let Some(f) = hd {
-                                let t = &self.textures[f.atlas as usize];
-                                let color = surface::sample_rgba(t, f.rect, x, sy, [w, h]);
-                                if o.set == 4 && matches!(o.meta.trigger_effect, 7 | 8) {
-                                    surface::ruby_arrow(t, f.rect, x, sy, [w, h], color)
-                                } else {
-                                    color
-                                }
-                            } else {
-                                let at = (sy / 6 * o.meta.width as usize + x / 6) * 4;
-                                original[at..at + 4].try_into().unwrap()
-                            };
-                            rgba[(y * w + x) * 4..(y * w + x) * 4 + 4].copy_from_slice(&color);
-                        }
-                    }
-                    self.textures[o.texture].replace(w as u32, h as u32, rgba);
-                    o.last = Some((frame, self.epoch, selected.clone()));
-                }
-                for y in 0..o.meta.height as usize {
-                    for x in 0..o.meta.width as usize {
-                        let wx = p.x + x as i32;
-                        let wy = p.y as usize + y;
-                        if wx < 0 || wx >= self.width as i32 || wy >= self.height {
-                            continue;
-                        }
-                        let sy = if p.flags.upside_down {
-                            o.meta.height as usize - 1 - y
-                        } else {
-                            y
-                        };
-                        if original[(sy * o.meta.width as usize + x) * 4 + 3] == 0 {
-                            continue;
-                        }
-                        let at = wy * self.width + wx as usize;
-                        if (p.flags.only_on_terrain && mask[at] == 0)
-                            || (!p.flags.only_on_terrain
-                                && p.flags.no_overwrite
-                                && occupied[at] != 0)
-                        {
-                            continue;
-                        }
-                        occupied[at] = 1;
-                    }
-                }
-                out.push(Draw::Blit {
-                    texture: o.texture,
-                    source: [0, 0, w as u32, h as u32],
-                    dest: [origin_x - camera * 6, origin_y, w as i32, h as i32],
-                });
-            }
-        }
-        Ok(())
-    }
     pub fn frame(&mut self, run: &LevelRun) -> Result<Vec<Draw>, Box<dyn Error>> {
         let s = snapshot(run)?;
         if (self.width, self.height) != (s.terrain.width, s.terrain.height) {
@@ -840,25 +558,25 @@ impl Renderer {
                     .and_then(|a| request.target(a.state))
             });
         let marker = target.or(s.hud.hits.primary);
+        let particles = run
+            .assets
+            .particles
+            .as_deref()
+            .map(lemmings_resources::ExplosionParticles::parse)
+            .transpose()?;
         for actor in &s.actors {
             let a = actor.state;
             if a.removed.is_some() {
                 if a.particle_timer > 0
-                    && let Some(data) = &run.assets.particles
+                    && let Some(particles) = particles
                 {
-                    let particles = lemmings_resources::ExplosionParticles::parse(data)?;
                     for i in 0..80 {
                         if let Some((dx, dy)) = particles.offset(a.particle_frame as usize, i) {
-                            Self::fill(
-                                &mut out,
-                                [
-                                    (a.x + dx as i32 - s.camera) * 6,
-                                    (a.y + dy as i32) * 6,
-                                    3,
-                                    3,
-                                ],
-                                [242, 188, 77, 255],
-                            );
+                            let px = (a.x + dx as i32 - s.camera) * 6;
+                            let py = (a.y + dy as i32) * 6;
+                            if px + 3 > 0 && px < 1920 && py + 3 > 0 && py < 960 {
+                                Self::fill(&mut out, [px, py, 3, 3], [242, 188, 77, 255]);
+                            }
                         }
                     }
                 }
@@ -873,21 +591,20 @@ impl Renderer {
                 slot,
                 frame: a.frame.into(),
             };
-            if self.frames.iter().any(|f| f.key == key) {
+            let frame = if let Some(&frame) = self.hd_frame(key) {
                 self.drawn_hd.push((slot, a.frame.into()));
-            }
-            let frame = self
-                .frames
-                .iter()
-                .find(|f| f.key == key)
-                .or_else(|| {
-                    if !self.missing.contains(&(slot, a.frame.into())) {
-                        self.missing.push((slot, a.frame.into()));
-                    }
-                    self.fallback_frames.iter().find(|f| f.key == key)
-                })
-                .ok_or("actor frame out of range")?;
-            Self::blit(&mut out, frame, actor.foot.0 as i32, actor.foot.1 as i32);
+                frame
+            } else {
+                if !self.missing.contains(&(slot, a.frame.into())) {
+                    self.missing.push((slot, a.frame.into()));
+                }
+                *self
+                    .fallback_index
+                    .get(&key)
+                    .map(|&i| &self.fallback_frames[i])
+                    .ok_or("actor frame out of range")?
+            };
+            Self::blit(&mut out, &frame, actor.foot.0 as i32, actor.foot.1 as i32);
             if let Some(Draw::Blit { dest, .. }) = out.last_mut() {
                 super::feedback::impact_pose(dest, a.action, a.frame.into());
             }
@@ -936,330 +653,13 @@ impl Renderer {
             }
         }
         out.push(Draw::GameClip(false));
-        Self::fill(&mut out, [0, 960, 1920, 120], ui::BACKGROUND);
-        Self::fill(&mut out, [0, 960, 1920, 2], [79, 110, 89, 255]);
-        let title = font::fit(
-            &format!(
-                "{} {:02}  -  {}",
-                s.level.difficulty().name(),
-                s.level.number(),
-                s.title
-            ),
-            20,
-            368,
-        );
-        self.text(&mut out, 16, 968, &title, 20, Ink::Main);
-        self.text(
-            &mut out,
-            16,
-            995,
-            &format!(
-                "Alive {}   Saved {}%{}",
-                s.hud.alive,
-                s.hud.rescued_percent,
-                s.hud
-                    .target_percent
-                    .map_or_else(String::new, |t| format!(" / {t}%"))
-            ),
-            17,
-            Ink::Subtle,
-        );
-        self.text(
-            &mut out,
-            16,
-            1020,
-            &format!(
-                "Time {}:{:02}",
-                s.hud.seconds_remaining / 60,
-                s.hud.seconds_remaining % 60
-            ),
-            24,
-            Ink::Main,
-        );
-        self.text(
-            &mut out,
-            16,
-            1052,
-            &format!("Released {} / {}", s.hud.released, s.hud.population),
-            15,
-            Ink::Subtle,
-        );
-        let selected = skill_name(s.hud.selected).0;
-        self.text(&mut out, 212, 1022, selected, 20, Ink::Accent);
-        self.text(
-            &mut out,
-            212,
-            1052,
-            if panel::remaining(&run.session, s.hud.selected) == 0 {
-                "No skills left - choose another"
-            } else {
-                "Select skill, click a lemming"
-            },
-            12,
-            Ink::Subtle,
-        );
-        for region in super::control_regions() {
-            let c = region.control;
-            if c == Control::Minimap {
-                continue;
-            }
-            let x = region.rect.x as i32;
-            let w = region.rect.width as i32;
-            let active = matches!(c,Control::Skill(skill) if skill==s.hud.selected && panel::remaining(&run.session, skill)>0)
-                || c == Control::Pause && s.hud.paused
-                || c == Control::Nuke && s.hud.nuked;
-            ui::card(
-                &mut out,
-                self.skin,
-                u32::from(active),
-                [x + 3, 965, w - 6, 110],
-            );
-            let (name, key, value, available) = match c {
-                Control::Slower => (
-                    "Rate -",
-                    "Down",
-                    s.hud.release_rate.to_string(),
-                    s.hud.release_rate > s.hud.minimum_release_rate,
-                ),
-                Control::Faster => (
-                    "Rate +",
-                    "Up",
-                    s.hud.release_rate.to_string(),
-                    s.hud.release_rate < 99,
-                ),
-                Control::Skill(skill) => {
-                    let (name, key) = skill_name(skill);
-                    let count =
-                        s.hud.skills[panel::SKILLS.iter().position(|&v| v == skill).unwrap()];
-                    (
-                        name,
-                        key,
-                        if count == 0 {
-                            "EMPTY".into()
-                        } else {
-                            count.to_string()
-                        },
-                        count > 0,
-                    )
-                }
-                Control::Pause => (
-                    "Pause",
-                    "Space",
-                    if s.hud.paused { "Paused" } else { "Pause" }.into(),
-                    true,
-                ),
-                Control::Nuke => (
-                    "Nuke",
-                    "N",
-                    if s.hud.nuked { "Active" } else { "2 clicks" }.into(),
-                    !s.hud.nuked,
-                ),
-                Control::Restart => (
-                    "Retry",
-                    if s.hud.result.is_some() { "R" } else { "" },
-                    "Restart".into(),
-                    true,
-                ),
-                Control::Minimap => unreachable!(),
-            };
-            let ink = if available { Ink::Main } else { Ink::Subtle };
-            self.text(
-                &mut out,
-                x + w - 9 - font::width(key, 11),
-                968,
-                key,
-                11,
-                Ink::Subtle,
-            );
-            if let Some(f) = self.frames.iter().find(|f| f.key == AssetKey::Icon(c)) {
-                out.push(Draw::Blit {
-                    texture: f.atlas as usize,
-                    source: f.rect,
-                    dest: [x + (w - 52) / 2, 978, 52, 52],
-                });
-            } else {
-                self.centered(&mut out, [x, w, 987], name, 16, ink);
-            }
-            self.centered(
-                &mut out,
-                [x, w, 1032],
-                name,
-                14,
-                if active { Ink::Accent } else { ink },
-            );
-            self.centered(
-                &mut out,
-                [x, w, 1050],
-                &value,
-                if matches!(c, Control::Skill(_) | Control::Slower | Control::Faster) {
-                    22
-                } else {
-                    14
-                },
-                ink,
-            );
-        }
-        ui::card(&mut out, self.skin, 0, [1660, 972, 256, 96]);
-        self.centered(&mut out, [1664, 248, 960], "Map", 12, Ink::Subtle);
-        out.push(Draw::Blit {
-            texture: self.mini,
-            source: [0, 0, 248, 88],
-            dest: [1664, 976, 248, 88],
-        });
-        let marker = 1664 + s.camera * 248 / self.width as i32;
-        let mw = 320 * 248 / self.width as i32;
-        for rect in [
-            [marker, 976, mw, 2],
-            [marker, 1062, mw, 2],
-            [marker, 976, 2, 88],
-            [marker + mw - 2, 976, 2, 88],
-        ] {
-            Self::fill(&mut out, rect, [227, 242, 182, 255]);
-        }
-        self.centered(
-            &mut out,
-            [1664, 248, 1067],
-            "Drag to look around",
-            11,
-            Ink::Subtle,
-        );
-        if let Some(result) = s.hud.result {
-            Self::fill(&mut out, [0, 0, 1920, 960], [5, 12, 16, 150]);
-            ui::card(&mut out, self.skin, 2, [340, 210, 1240, 550]);
-            let color = if result.success {
-                [159, 211, 111, 255]
-            } else {
-                [234, 168, 122, 255]
-            };
-            Self::fill(&mut out, [380, 250, 5, 440], color);
-            self.text(
-                &mut out,
-                420,
-                250,
-                if result.success {
-                    "Level complete!"
-                } else {
-                    "Try again"
-                },
-                48,
-                Ink::Main,
-            );
-            self.text(
-                &mut out,
-                420,
-                320,
-                &font::fit(s.title, 24, 1080),
-                24,
-                Ink::Subtle,
-            );
-            self.text(
-                &mut out,
-                420,
-                402,
-                &format!(
-                    "Saved {}%   /   Target {}%",
-                    result.rescued_percent,
-                    s.hud.target_percent.unwrap_or(0)
-                ),
-                32,
-                Ink::Main,
-            );
-            self.text(
-                &mut out,
-                420,
-                360,
-                match result.reason {
-                    lemmings_core::EndReason::TimeExpired => "Time is up",
-                    lemmings_core::EndReason::PopulationExhausted => "All lemmings accounted for",
-                },
-                18,
-                Ink::Subtle,
-            );
-            self.text(
-                &mut out,
-                420,
-                450,
-                &format!(
-                    "Rescued {} / {}    Time left {}:{:02}",
-                    result.rescued,
-                    result.lemming_count,
-                    s.hud.seconds_remaining / 60,
-                    s.hud.seconds_remaining % 60
-                ),
-                20,
-                Ink::Subtle,
-            );
-            let action = if s.hud.result_error {
-                "Could not load the level. Press R to try again."
-            } else if s.hud.replaying {
-                "Replay complete"
-            } else if result.success && s.hud.can_continue {
-                "Enter or click to continue to the next level"
-            } else if result.success {
-                "All levels complete! Press R to play this level again"
-            } else {
-                "Enter or click to retry this level"
-            };
-            self.text(&mut out, 420, 500, action, 24, Ink::Accent);
-            if !s.hud.replaying {
-                self.text(&mut out, 420, 570, "R  Restart this level", 20, Ink::Subtle);
-            }
-            self.text(&mut out, 420, 610, "Esc  Exit", 20, Ink::Subtle);
-        } else if s.hud.paused {
-            ui::card(&mut out, self.skin, 2, [24, 24, 350, 98]);
-            self.text(&mut out, 46, 36, "Paused", 32, Ink::Main);
-            self.text(
-                &mut out,
-                46,
-                81,
-                "Space or Pause to resume",
-                17,
-                Ink::Subtle,
-            );
-        }
+        self.draw_hud(run, &s, &mut out);
         Ok(out)
-    }
-}
-fn skill_name(skill: crate::render::SelectedSkill) -> (&'static str, &'static str) {
-    use crate::render::SelectedSkill::*;
-    match skill {
-        Climber => ("Climber", "C"),
-        Floater => ("Floater", "F"),
-        Bomber => ("Bomber", "E"),
-        Blocker => ("Blocker", "K"),
-        Builder => ("Builder", "U"),
-        Basher => ("Basher", "B"),
-        Miner => ("Miner", "M"),
-        Digger => ("Digger", "D"),
     }
 }
 
 fn actor_slot(action: MotionAction, direction: MotionDirection) -> Option<u8> {
-    let kind = match action {
-        MotionAction::Walking => LemmingSpriteKind::Walking,
-        MotionAction::Jumping => LemmingSpriteKind::Jumping,
-        MotionAction::Falling => LemmingSpriteKind::Falling,
-        MotionAction::Splatting => LemmingSpriteKind::Splatting,
-        MotionAction::Digging => LemmingSpriteKind::Digging,
-        MotionAction::Bashing => LemmingSpriteKind::Bashing,
-        MotionAction::Mining => LemmingSpriteKind::Mining,
-        MotionAction::Building => LemmingSpriteKind::Building,
-        MotionAction::Shrugging => LemmingSpriteKind::Shrugging,
-        MotionAction::Blocking => LemmingSpriteKind::Blocking,
-        MotionAction::Climbing => LemmingSpriteKind::Climbing,
-        MotionAction::Floating => LemmingSpriteKind::Umbrella,
-        MotionAction::Drowning => LemmingSpriteKind::Drowning,
-        MotionAction::Vaporizing => LemmingSpriteKind::Vaporizing,
-        MotionAction::Exiting => LemmingSpriteKind::Exiting,
-        MotionAction::Hoisting => LemmingSpriteKind::Hoisting,
-        MotionAction::OhNo => LemmingSpriteKind::OhNo,
-        MotionAction::Exploding => LemmingSpriteKind::Explosion,
-    };
-    let d = if direction == MotionDirection::Left {
-        SpriteDirection::Left
-    } else {
-        SpriteDirection::Right
-    };
+    let (kind, d) = crate::render::actor_sprite(action, direction);
     (0..28).find_map(|slot| {
         let info = LemmingAnimationInfo::for_slot(slot)?;
         (info.kind == kind && (info.direction.is_none() || info.direction == Some(d)))
@@ -1396,8 +796,8 @@ mod tests {
             assert_eq!(audio, run.sound.diagnostic_json());
         }
     }
-    use super::*;
-    use crate::pacing::Pacing;
+    use super::{hud::skill_name, *};
+    use crate::{assets::object_frame, pacing::Pacing};
     use lemmings_resources::ObjectFlags;
 
     #[test]
@@ -1434,7 +834,10 @@ mod tests {
                 o.placement.flags.no_overwrite = false;
                 o.meta.first_frame = if id == 1 { 1 } else { 0 };
                 o.meta.frame_count = if id == 1 { 10 } else { 1 };
-                o.frames = vec![vec![255, 0, 0, 255, 0, 255, 0, 255]; o.meta.frame_count as usize];
+                o.frames = Rc::new(vec![
+                    vec![255, 0, 0, 255, 0, 255, 0, 255];
+                    o.meta.frame_count as usize
+                ]);
             }
             for _ in 0..60 {
                 let state = crate::diagnostics::state(&run.session);
@@ -1520,7 +923,7 @@ mod tests {
                 o.placement.flags.no_overwrite = false;
                 o.meta.animation_flags = 2;
                 o.meta.frame_count = 6;
-                o.frames = vec![vec![255, 0, 0, 255, 0, 255, 0, 255]; 6];
+                o.frames = Rc::new(vec![vec![255, 0, 0, 255, 0, 255, 0, 255]; 6]);
             }
             for _ in 0..12 {
                 let state = crate::diagnostics::state(&run.session);
@@ -1611,7 +1014,7 @@ mod tests {
                 o.meta.animation_flags = 2;
                 o.meta.frame_count = count;
                 o.meta.trigger_effect = if id == 5 || set == 4 { 5 } else { 6 };
-                o.frames = vec![vec![255, 0, 0, 255, 0, 255, 0, 255]; count as usize];
+                o.frames = Rc::new(vec![vec![255, 0, 0, 255, 0, 255, 0, 255]; count as usize]);
             }
             for _ in 0..count * 2 {
                 let state = crate::diagnostics::state(&run.session);
@@ -1715,7 +1118,7 @@ mod tests {
                 } else {
                     8
                 };
-                o.frames = vec![vec![255, 0, 0, 255, 0, 255, 0, 255]; count as usize];
+                o.frames = Rc::new(vec![vec![255, 0, 0, 255, 0, 255, 0, 255]; count as usize]);
             }
             let terrain = run.session.terrain().to_vec();
             let bricks = run.session.brick_mask().to_vec();
@@ -1810,7 +1213,7 @@ mod tests {
             o.meta.trigger_effect = 4;
             o.meta.frame_count = count;
             o.meta.animation_flags = 1;
-            o.frames = vec![vec![255, 0, 0, 255, 0, 255, 0, 255]; count as usize];
+            o.frames = Rc::new(vec![vec![255, 0, 0, 255, 0, 255, 0, 255]; count as usize]);
             let mut paused = false;
             let mut started = false;
             let mut reused = false;
@@ -1894,7 +1297,7 @@ mod tests {
                 ..Default::default()
             },
             set: 4,
-            frames: vec![vec![255, 0, 0, 255, 0, 255, 0, 255]],
+            frames: Rc::new(vec![vec![255, 0, 0, 255, 0, 255, 0, 255]]),
             texture,
             last: None,
         });

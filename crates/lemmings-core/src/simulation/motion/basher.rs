@@ -24,19 +24,19 @@ impl<'a> BashingContext<'a> {
     pub(super) fn is_steel(self, x: i32, y: i32) -> bool {
         self.object_map.map_or_else(
             || self.steel.is_solid(x, y),
-            |map| map.read(i64::from(x), i64::from(y)) == 137,
+            |map| map.read(i64::from(x), i64::from(y)) == crate::OBJECT_STEEL,
         )
     }
     pub(super) fn assignment_steel(self, s: ActorState) -> bool {
         if self.object_map.is_some() {
-            s.object_below == 137
+            s.object_below == crate::OBJECT_STEEL
         } else {
             self.is_steel(s.x, s.y)
         }
     }
     pub(super) fn assignment_front_steel(self, s: ActorState) -> bool {
         if self.object_map.is_some() {
-            return s.object_in_front == 137;
+            return s.object_in_front == crate::OBJECT_STEEL;
         }
         let x = i64::from(s.x) + i64::from(s.direction.delta()) * 8;
         let y = i64::from(s.y) - 8;
@@ -47,9 +47,11 @@ impl<'a> BashingContext<'a> {
     }
     pub(super) fn assignment_blocked(self, s: ActorState) -> bool {
         if self.object_map.is_some() {
-            s.object_in_front == 137
-                || (s.object_in_front == 135 && s.direction != MotionDirection::Left)
-                || (s.object_in_front == 136 && s.direction != MotionDirection::Right)
+            s.object_in_front == crate::OBJECT_STEEL
+                || (s.object_in_front == crate::OBJECT_ONE_WAY_LEFT
+                    && s.direction != MotionDirection::Left)
+                || (s.object_in_front == crate::OBJECT_ONE_WAY_RIGHT
+                    && s.direction != MotionDirection::Right)
         } else {
             self.blocked(
                 i64::from(s.x) + i64::from(s.direction.delta()) * 8,
@@ -64,9 +66,9 @@ impl<'a> BashingContext<'a> {
         };
         if let Some(map) = self.object_map {
             let value = map.read(i64::from(x), i64::from(y));
-            return value == 137
-                || (value == 135 && direction != MotionDirection::Left)
-                || (value == 136 && direction != MotionDirection::Right);
+            return value == crate::OBJECT_STEEL
+                || (value == crate::OBJECT_ONE_WAY_LEFT && direction != MotionDirection::Left)
+                || (value == crate::OBJECT_ONE_WAY_RIGHT && direction != MotionDirection::Right);
         }
         self.steel.is_solid(x, y)
             || (direction != MotionDirection::Left

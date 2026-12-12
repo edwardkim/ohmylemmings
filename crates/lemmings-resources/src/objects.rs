@@ -102,17 +102,20 @@ impl<'a> LevelScene<'a> {
     }
     /// Canonical transparent RGBA is all zero. Object colors take precedence
     /// over terrain colors, while the independent terrain provenance is retained.
-    pub fn rgba(self, x: usize, y: usize) -> Option<[u8; 4]> {
-        let p = self.pixel(x, y)?;
+    pub fn pixel_rgba(self, p: ScenePixel) -> [u8; 4] {
         if !p.opaque() {
-            return Some([0; 4]);
+            return [0; 4];
         }
         let rgb = if p.object {
             self.palette[usize::from(p.color)]
         } else {
             self.terrain_palette[usize::from(p.color - 8)]
         };
-        Some([rgb[0], rgb[1], rgb[2], 255])
+        [rgb[0], rgb[1], rgb[2], 255]
+    }
+    pub fn rgba(self, x: usize, y: usize) -> Option<[u8; 4]> {
+        let p = self.pixel(x, y)?;
+        Some(self.pixel_rgba(p))
     }
     pub fn pixel(self, x: usize, y: usize) -> Option<ScenePixel> {
         if x >= LEVEL_TERRAIN_WIDTH || y >= LEVEL_TERRAIN_HEIGHT {

@@ -135,7 +135,7 @@ impl Actor {
                 // Object gate is read after restoring a Blocker's original map.
                 if !matches!(
                     map.as_read_only().read(i64::from(s.x), i64::from(s.y)),
-                    133 | 137
+                    crate::OBJECT_WATER | crate::OBJECT_STEEL
                 ) {
                     for y_index in 0..22 {
                         for x_index in 0..16 {

@@ -3,6 +3,8 @@
 mod app_icon;
 mod assets;
 mod audio;
+mod capture;
+mod cli;
 mod frame_clock;
 mod frame_feedback;
 mod hd;
@@ -18,8 +20,12 @@ mod render;
 mod replay_capture;
 mod session;
 mod video_renderer;
-use assets::Assets;
-use lemmings_core::{Difficulty, InputCommand, LevelId, StartupCommand};
+use capture::{
+    Capture, basher_capture, bomber_capture, climber_capture, exit_capture, floater_capture,
+    hazard_capture, initialize_capture, run_summary,
+};
+use cli::{Options, USAGE, load_assets};
+use lemmings_core::{LevelId, StartupCommand};
 use lifecycle::{LevelRun, ResultAction};
 use pacing::Pacing;
 use render::{HEIGHT, WIDTH};
@@ -31,643 +37,12 @@ use sdl2::{
 use session::Session;
 use std::{
     error::Error,
-    fs::{self, File, OpenOptions},
-    io::{BufWriter, Write},
-    path::{Path, PathBuf},
+    fs::{self, OpenOptions},
+    io::Write,
+    path::PathBuf,
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: lemmings-desktop [--hd | --original] [--hd-pack FILE_OR_DIRECTORY] [--fullscreen] [--assets DIR [--difficulty fun|tricky|taxing|mayhem] --level NUMBER | --synthetic | --synthetic-basher | --synthetic-builder | --synthetic-blocker | --synthetic-bomber | --synthetic-climber | --synthetic-floater | --synthetic-nuke | --synthetic-exit | --synthetic-exit-drop | --synthetic-water | --synthetic-fire | --synthetic-trap | --synthetic-trap-slow | --synthetic-trap-continuous | --synthetic-water-drop | --synthetic-fire-drop | --synthetic-water-late | --synthetic-fire-late | --synthetic-outcome win|loss|clock|particles|zero|mixed] [--performance NEW_JSON --performance-seconds 60] [--steps N] [--fast] [--render-every N] [--pacing dos|reference] [--capture NEW_DIR] [--replay FILE | --demo-input] [--capture-stream --elapsed-replay FILE] [--result-actions restart,continue]\nF3: FPS on/off; F2: copy performance feedback; F8: original/HD; F11: fullscreen; --hd starts HD; --original starts original presentation. S: sound on/off; PageUp/PageDown: volume; F4/Ctrl+O/Cmd+O: choose MP3; drop MP3 or --bgm FILE: local music; F6: original/local/off; F7: retry; F5: clear local music; [ ]: music volume; , .: effects volume; --mute/--volume 0..100; --fast disables devices. F/C/E/K/U/M/B/D: select Floater/Climber/Bomber/Blocker/Builder/Miner/Basher/Digger; left click: assign selected skill; N: nuke; Space: pause/resume; Up/Down: release rate; Left/Right/Home/End: camera; Esc: quit. On results: Enter/left click: retry or next; R: restart; Esc/right click: quit.\nReplay: CONTROL_STEP SEQUENCE Pause|Resume|Nuke|SetReleaseRate RATE|AssignDigger ACTOR_ID|AssignBasher ACTOR_ID|AssignMiner ACTOR_ID|AssignBuilder ACTOR_ID|AssignBlocker ACTOR_ID|AssignBomber ACTOR_ID|AssignClimber ACTOR_ID|AssignFloater ACTOR_ID.";
-struct Options {
-    hd: bool,
-    fullscreen: bool,
-    hd_pack: Option<PathBuf>,
-    performance: Option<PathBuf>,
-    performance_seconds: f64,
-    assets: PathBuf,
-    mute: bool,
-    volume: u8,
-    bgm: Option<PathBuf>,
-    synthetic: bool,
-    basher_scene: bool,
-    builder_scene: bool,
-    blocker_scene: bool,
-    climber_scene: bool,
-    floater_scene: bool,
-    exit_scene: Option<bool>,
-    hazard_scene: Option<(u8, bool)>,
-    outcome_scene: Option<String>,
-    result_actions: std::collections::VecDeque<ResultAction>,
-    level: u8,
-    difficulty: Difficulty,
-    steps: Option<u64>,
-    fast: bool,
-    render_every: u64,
-    capture: Option<PathBuf>,
-    capture_stream: bool,
-    elapsed_replay: Option<PathBuf>,
-    replay: Option<PathBuf>,
-    demo_input: bool,
-    pacing: Option<Pacing>,
-}
-impl Options {
-    fn parse(args: impl Iterator<Item = String>) -> Result<Option<Self>, Box<dyn Error>> {
-        let mut args = args.peekable();
-        let mut o = Self {
-            hd: false,
-            fullscreen: false,
-            hd_pack: None,
-            performance: None,
-            performance_seconds: 60.0,
-            assets: if cfg!(windows) {
-                assets::bundled_directory(&std::env::current_exe()?)
-            } else if cfg!(target_os = "macos") {
-                assets::macos_bundle_directory(&std::env::current_exe()?)
-                    .unwrap_or_else(|| "assets/local/dos-original".into())
-            } else {
-                assets::linux_directory(&std::env::current_exe()?)
-            },
-            mute: false,
-            volume: 40,
-            bgm: None,
-            synthetic: false,
-            basher_scene: false,
-            builder_scene: false,
-            blocker_scene: false,
-            climber_scene: false,
-            floater_scene: false,
-            exit_scene: None,
-            hazard_scene: None,
-            outcome_scene: None,
-            result_actions: std::collections::VecDeque::new(),
-            level: 1,
-            difficulty: Difficulty::Fun,
-            steps: None,
-            fast: false,
-            render_every: 1,
-            capture: None,
-            capture_stream: false,
-            elapsed_replay: None,
-            replay: None,
-            demo_input: false,
-            pacing: None,
-        };
-        let mut specified_assets = false;
-        let mut original = false;
-        while let Some(flag) = args.next() {
-            match flag.as_str() {
-                "--hd" => o.hd = true,
-                "--original" => original = true,
-                "--fullscreen" => o.fullscreen = true,
-                "--hd-pack" => {
-                    o.hd_pack = Some(args.next().ok_or("--hd-pack needs a path")?.into())
-                }
-                "--help" | "-h" => return Ok(None),
-                "--result-actions" => {
-                    let value = args
-                        .next()
-                        .ok_or("--result-actions needs restart,continue actions")?;
-                    for word in value.split(',') {
-                        o.result_actions.push_back(match word {
-                            "restart" => ResultAction::Restart,
-                            "continue" => ResultAction::Continue,
-                            _ => return Err("result actions: restart or continue".into()),
-                        });
-                    }
-                    if o.result_actions.len() > 32 {
-                        return Err("at most 32 result actions".into());
-                    }
-                }
-                "--synthetic" => o.synthetic = true,
-                "--synthetic-outcome" => {
-                    let kind = args
-                        .next()
-                        .ok_or("--synthetic-outcome needs win|loss|clock|particles|zero|mixed")?;
-                    if !matches!(
-                        kind.as_str(),
-                        "win" | "loss" | "clock" | "particles" | "zero" | "mixed"
-                    ) {
-                        return Err("unknown outcome scenario".into());
-                    }
-                    o.synthetic = true;
-                    o.outcome_scene = Some(kind);
-                }
-                "--synthetic-water-late"
-                | "--synthetic-fire-late"
-                | "--synthetic-water"
-                | "--synthetic-fire"
-                | "--synthetic-trap"
-                | "--synthetic-trap-slow"
-                | "--synthetic-trap-continuous"
-                | "--synthetic-water-drop"
-                | "--synthetic-fire-drop" => {
-                    o.synthetic = true;
-                    let kind = if flag.contains("water") {
-                        if flag.ends_with("-late") { 143 } else { 133 }
-                    } else if flag.contains("fire") {
-                        if flag.ends_with("-late") { 144 } else { 134 }
-                    } else if flag.ends_with("-slow") {
-                        1
-                    } else if flag.ends_with("-continuous") {
-                        2
-                    } else {
-                        0
-                    };
-                    o.hazard_scene = Some((kind, flag.ends_with("-drop")));
-                }
-                "--synthetic-exit" | "--synthetic-exit-drop" => {
-                    o.synthetic = true;
-                    o.exit_scene = Some(flag == "--synthetic-exit-drop");
-                }
-                "--synthetic-basher" => {
-                    o.synthetic = true;
-                    o.basher_scene = true;
-                }
-                "--synthetic-builder" => {
-                    o.synthetic = true;
-                    o.builder_scene = true;
-                }
-                "--synthetic-floater" => {
-                    o.synthetic = true;
-                    o.floater_scene = true;
-                }
-                "--synthetic-climber" => {
-                    o.synthetic = true;
-                    o.climber_scene = true;
-                }
-                "--synthetic-nuke" | "--synthetic-bomber" | "--synthetic-blocker" => {
-                    o.synthetic = true;
-                    o.blocker_scene = true;
-                }
-                "--difficulty" => {
-                    o.difficulty = args.next().ok_or("--difficulty requires a name")?.parse()?;
-                }
-                "--level" => {
-                    o.level = args
-                        .next()
-                        .ok_or("--level requires number 1..30")?
-                        .parse()?
-                }
-                "--performance" => {
-                    o.performance = Some(
-                        args.next()
-                            .ok_or("--performance requires a new JSON file")?
-                            .into(),
-                    )
-                }
-                "--performance-seconds" => {
-                    o.performance_seconds = args
-                        .next()
-                        .ok_or("--performance-seconds requires duration")?
-                        .parse()?
-                }
-                "--bgm" => o.bgm = Some(args.next().ok_or("--bgm requires an MP3 path")?.into()),
-                "--mute" => o.mute = true,
-                "--volume" => {
-                    o.volume = args.next().ok_or("--volume requires 0..100")?.parse()?;
-                    if o.volume > 100 {
-                        return Err("--volume requires 0..100".into());
-                    }
-                }
-                "--fast" => o.fast = true,
-                "--capture-stream" => o.capture_stream = true,
-                "--elapsed-replay" => {
-                    o.elapsed_replay = Some(
-                        args.next()
-                            .ok_or("--elapsed-replay requires a file")?
-                            .into(),
-                    )
-                }
-                "--demo-input" => o.demo_input = true,
-                "--pacing" => {
-                    o.pacing = Some(match args.next().as_deref() {
-                        Some("dos") => Pacing::Dos,
-                        Some("reference") => Pacing::Reference,
-                        _ => return Err("--pacing requires dos or reference".into()),
-                    });
-                }
-                "--assets" => {
-                    o.assets = args.next().ok_or("--assets requires a directory")?.into();
-                    specified_assets = true;
-                }
-                "--steps" => {
-                    o.steps = Some(args.next().ok_or("--steps requires an integer")?.parse()?)
-                }
-                "--render-every" => {
-                    o.render_every = args
-                        .next()
-                        .ok_or("--render-every requires an integer")?
-                        .parse()?
-                }
-                "--capture" => {
-                    o.capture = Some(
-                        args.next()
-                            .ok_or("--capture requires a new directory")?
-                            .into(),
-                    )
-                }
-                "--replay" => {
-                    o.replay = Some(args.next().ok_or("--replay requires a file")?.into())
-                }
-                _ => return Err(format!("unknown option {flag}\n{USAGE}").into()),
-            }
-        }
-        if original && (o.hd || o.hd_pack.is_some()) {
-            return Err("choose --original or --hd/--hd-pack".into());
-        }
-        if !original
-            && !o.synthetic
-            && o.performance.is_none()
-            && let Some(directory) = assets::packaged_hd_directory(&std::env::current_exe()?)?
-        {
-            o.hd = true;
-            if o.hd_pack.is_none() {
-                o.hd_pack = Some(directory);
-            }
-        }
-        if o.performance.is_some()
-            && (o.hd
-                || o.hd_pack.is_some()
-                || o.fast
-                || o.mute
-                || o.capture.is_some()
-                || o.steps.is_some()
-                || !o.performance_seconds.is_finite()
-                || !(0.1..=600.0).contains(&o.performance_seconds))
-        {
-            return Err("performance requires visible/audio-on real-time execution, no capture/steps, 0.1..600 seconds".into());
-        }
-        if o.hd && o.capture_stream {
-            return Err(
-                "HD preview supports --capture; --capture-stream is the original RGB contract"
-                    .into(),
-            );
-        }
-        if o.synthetic && specified_assets {
-            return Err("choose --assets or --synthetic".into());
-        }
-        if !(1..=30).contains(&o.level)
-            || (o.synthetic && (o.level != 1 || o.difficulty != Difficulty::Fun))
-        {
-            return Err("--level: 1..30; difficulty selection requires original assets".into());
-        }
-        if !o.result_actions.is_empty() && o.steps.is_none() {
-            return Err("--result-actions requires bounded --steps per attempt".into());
-        }
-        if o.fast && o.steps.is_none() {
-            return Err("--fast requires bounded --steps".into());
-        }
-        if o.steps.is_some_and(|n| n == 0 || n > 100000)
-            || o.render_every == 0
-            || o.render_every > 10000
-        {
-            return Err("steps: 1..100000; render-every: 1..10000".into());
-        }
-        if o.demo_input && !o.fast {
-            return Err("--demo-input requires --fast".into());
-        }
-        if o.demo_input && o.replay.is_some() {
-            return Err("choose --replay or --demo-input".into());
-        }
-        if (o.capture_stream || o.elapsed_replay.is_some()) && (!o.fast || o.capture.is_none()) {
-            return Err(
-                "capture stream/elapsed replay require --fast, --steps and --capture".into(),
-            );
-        }
-        if (o.capture_stream || o.elapsed_replay.is_some())
-            && (!o.result_actions.is_empty() || o.demo_input)
-        {
-            return Err(
-                "capture stream/elapsed replay cannot combine with result-actions/demo-input"
-                    .into(),
-            );
-        }
-        Ok(Some(o))
-    }
-}
-struct Capture {
-    root: PathBuf,
-    full: BufWriter<File>,
-    frames: Option<BufWriter<std::io::Stdout>>,
-    probes: u64,
-    trace: BufWriter<File>,
-    digger_trace: BufWriter<File>,
-    basher_trace: BufWriter<File>,
-    miner_trace: BufWriter<File>,
-    builder_trace: BufWriter<File>,
-    blocker_trace: BufWriter<File>,
-    bomber_trace: BufWriter<File>,
-    climber_trace: BufWriter<File>,
-    floater_trace: BufWriter<File>,
-    nuke_trace: BufWriter<File>,
-    exit_trace: BufWriter<File>,
-    hazards_trace: BufWriter<File>,
-    completion_trace: BufWriter<File>,
-    pointer_trace: BufWriter<File>,
-    previous_object_map: Vec<u8>,
-    previous_terrain: Vec<u8>,
-}
-fn write_new(path: &Path, data: &[u8]) -> Result<(), Box<dyn Error>> {
-    let mut f = OpenOptions::new().write(true).create_new(true).open(path)?;
-    f.write_all(data)?;
-    Ok(())
-}
-impl Capture {
-    fn new(root: &Path, synthetic: bool, stream: bool) -> Result<Self, Box<dyn Error>> {
-        if !synthetic {
-            let parent = fs::canonicalize(root.parent().ok_or("capture parent required")?)?;
-            let local =
-                fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/local"))?;
-            if !parent.starts_with(local) {
-                return Err("original-derived captures must stay under assets/local".into());
-            }
-        }
-        fs::create_dir(root)?;
-        let trace = BufWriter::new(
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(root.join("trace.jsonl"))?,
-        );
-        Ok(Self {
-            root: root.to_path_buf(),
-            full: BufWriter::new(
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(root.join("full.jsonl"))?,
-            ),
-            frames: stream.then(|| BufWriter::new(std::io::stdout())),
-            probes: 0,
-            trace,
-            previous_terrain: Vec::new(),
-            previous_object_map: Vec::new(),
-            pointer_trace: BufWriter::new(
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(root.join("pointer.jsonl"))?,
-            ),
-            completion_trace: BufWriter::new(
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(root.join("completion.jsonl"))?,
-            ),
-            hazards_trace: BufWriter::new(
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(root.join("hazards.jsonl"))?,
-            ),
-            exit_trace: BufWriter::new(
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(root.join("exit.jsonl"))?,
-            ),
-            nuke_trace: BufWriter::new(
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(root.join("nuke.jsonl"))?,
-            ),
-            floater_trace: BufWriter::new(
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(root.join("floater.jsonl"))?,
-            ),
-            climber_trace: BufWriter::new(
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(root.join("climber.jsonl"))?,
-            ),
-            bomber_trace: BufWriter::new(
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(root.join("bomber.jsonl"))?,
-            ),
-            blocker_trace: BufWriter::new(
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(root.join("blocker.jsonl"))?,
-            ),
-            builder_trace: BufWriter::new(
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(root.join("builder.jsonl"))?,
-            ),
-            miner_trace: BufWriter::new(
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(root.join("miner.jsonl"))?,
-            ),
-            basher_trace: BufWriter::new(
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(root.join("basher.jsonl"))?,
-            ),
-            digger_trace: BufWriter::new(
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(root.join("digger.jsonl"))?,
-            ),
-        })
-    }
-    fn pointer(&mut self, s: &Session, v: &render::View) -> Result<(), Box<dyn Error>> {
-        let opt = |id: Option<u32>| id.map_or_else(|| "null".into(), |id| id.to_string());
-        let point = v
-            .panel
-            .pointer
-            .map_or_else(|| "null".into(), |(x, y)| format!("[{x},{y}]"));
-        writeln!(
-            self.pointer_trace,
-            "{{\"control_step\":{},\"point\":{point},\"right\":{},\"count\":{},\"primary\":{},\"secondary\":{},\"camera\":{},\"caption\":{:?}}}",
-            s.scheduler.step_state().control_step,
-            v.right_mouse,
-            v.selection.hits.count,
-            opt(v.selection.hits.primary),
-            opt(v.selection.hits.secondary),
-            v.camera,
-            crate::pointer::caption(s, v)
-        )?;
-        self.pointer_trace.flush()?;
-        Ok(())
-    }
-    fn snapshot(&mut self, s: &Session) -> Result<(), Box<dyn Error>> {
-        writeln!(self.full, "{}", lemmings_game::diagnostics::state(s))?;
-        self.probes += 1;
-        writeln!(self.trace, "{}", s.snapshot())?;
-        writeln!(self.exit_trace, "{}", s.exit_snapshot())?;
-        writeln!(self.hazards_trace, "{}", s.hazards_snapshot())?;
-        writeln!(self.completion_trace, "{}", s.completion_snapshot())?;
-        self.completion_trace.flush()?;
-        writeln!(self.bomber_trace, "{}", s.bomber_snapshot())?;
-        writeln!(self.climber_trace, "{}", s.climber_snapshot())?;
-        writeln!(self.floater_trace, "{}", s.floater_snapshot())?;
-        let n = s.scheduler.nuke_state();
-        writeln!(
-            self.nuke_trace,
-            "{{\"is_nuked\":{},\"assigning\":{},\"next_index\":{},\"max_lemmings\":{}}}",
-            n.is_nuked, n.assigning, n.next_index, n.max_lemmings
-        )?;
-        writeln!(self.miner_trace, "{{\"remaining\":{}}}", s.remaining_miners)?;
-        self.trace.flush()?;
-        writeln!(
-            self.basher_trace,
-            "{{\"remaining\":{}}}",
-            s.remaining_bashers
-        )?;
-        let cleared: Vec<_> = self
-            .previous_terrain
-            .iter()
-            .zip(s.terrain())
-            .enumerate()
-            .filter(|(_, (before, after))| **before == 1 && **after == 0)
-            .map(|(i, _)| i.to_string())
-            .collect();
-        if self.previous_terrain.is_empty() {
-            write_new(&self.root.join("terrain-initial.bin"), s.terrain())?;
-        }
-        let mut details = s.digger_snapshot();
-        details.pop();
-        writeln!(
-            self.digger_trace,
-            "{details},\"cleared\":[{}]}}",
-            cleared.join(",")
-        )?;
-        let filled: Vec<_> = self
-            .previous_terrain
-            .iter()
-            .zip(s.terrain())
-            .enumerate()
-            .filter(|(_, (before, after))| **before == 0 && **after == 1)
-            .map(|(i, _)| i.to_string())
-            .collect();
-        let mut builder = s.builder_snapshot();
-        builder.pop();
-        writeln!(
-            self.builder_trace,
-            "{builder},\"filled\":[{}]}}",
-            filled.join(",")
-        )?;
-        let changed = self
-            .previous_object_map
-            .iter()
-            .zip(s.object_map_data())
-            .enumerate()
-            .filter(|(_, (a, b))| a != b)
-            .map(|(i, (_, b))| format!("[{i},{b}]"))
-            .collect::<Vec<_>>()
-            .join(",");
-        let mut blocker = s.blocker_snapshot();
-        blocker.pop();
-        writeln!(self.blocker_trace, "{blocker},\"changed\":[{changed}]}}")?;
-        self.previous_object_map.clear();
-        self.previous_object_map
-            .extend_from_slice(s.object_map_data());
-        self.previous_terrain.clear();
-        self.previous_terrain.extend_from_slice(s.terrain());
-        Ok(())
-    }
-    fn frame(
-        &mut self,
-        step: u64,
-        logical: &[u8],
-        pixels: &[u8],
-        size: (u32, u32),
-    ) -> Result<(), Box<dyn Error>> {
-        if let Some(stream) = &mut self.frames {
-            replay_capture::verify_readback(size, pixels, logical)?;
-            replay_capture::write_frame(stream, self.probes - 1, logical)?;
-            return Ok(());
-        }
-        write_new(&self.root.join(format!("frame-{step:06}.rgb")), logical)?;
-        let mut ppm = format!("P6\n{} {}\n255\n", size.0, size.1).into_bytes();
-        ppm.extend_from_slice(pixels);
-        write_new(&self.root.join(format!("frame-{step:06}.ppm")), &ppm)
-    }
-    fn finish(&mut self, s: &Session, summary: &str) -> Result<(), Box<dyn Error>> {
-        self.full.flush()?;
-        if let Some(stream) = &mut self.frames {
-            replay_capture::write_frame(stream, u64::MAX, &[])?;
-            stream.flush()?;
-        }
-        self.trace.flush()?;
-        self.digger_trace.flush()?;
-        self.basher_trace.flush()?;
-        self.miner_trace.flush()?;
-        self.builder_trace.flush()?;
-        self.blocker_trace.flush()?;
-        self.bomber_trace.flush()?;
-        self.climber_trace.flush()?;
-        self.floater_trace.flush()?;
-        self.nuke_trace.flush()?;
-        self.exit_trace.flush()?;
-        self.hazards_trace.flush()?;
-        self.completion_trace.flush()?;
-        write_new(&self.root.join("object-map-final.bin"), s.object_map_data())?;
-        write_new(&self.root.join("terrain-final.bin"), s.terrain())?;
-        write_new(&self.root.join("brick-final.bin"), s.brick_mask())?;
-        let mut inputs = String::new();
-        for i in &s.inputs {
-            let command = match i.command {
-                InputCommand::Pause => "Pause".to_owned(),
-                InputCommand::Resume => "Resume".to_owned(),
-                InputCommand::Custom(StartupCommand::Nuke) => "Nuke".to_owned(),
-                InputCommand::Custom(StartupCommand::AssignDigger(id)) => {
-                    format!("AssignDigger {id}")
-                }
-                InputCommand::Custom(StartupCommand::AssignBasher(id)) => {
-                    format!("AssignBasher {id}")
-                }
-                InputCommand::Custom(StartupCommand::AssignMiner(id)) => {
-                    format!("AssignMiner {id}")
-                }
-                InputCommand::Custom(StartupCommand::AssignBuilder(id)) => {
-                    format!("AssignBuilder {id}")
-                }
-                InputCommand::Custom(StartupCommand::AssignFloater(id)) => {
-                    format!("AssignFloater {id}")
-                }
-                InputCommand::Custom(StartupCommand::AssignClimber(id)) => {
-                    format!("AssignClimber {id}")
-                }
-                InputCommand::Custom(StartupCommand::AssignBomber(id)) => {
-                    format!("AssignBomber {id}")
-                }
-                InputCommand::Custom(StartupCommand::AssignBlocker(id)) => {
-                    format!("AssignBlocker {id}")
-                }
-                InputCommand::Custom(StartupCommand::AssignPointer(r)) => {
-                    format!(
-                        "AssignPointer {:?} {} {} {}",
-                        r.skill,
-                        r.primary,
-                        r.secondary
-                            .map(|id| id.to_string())
-                            .unwrap_or_else(|| "-".into()),
-                        r.right_click
-                    )
-                }
-                InputCommand::Custom(StartupCommand::SetReleaseRate(rate)) => {
-                    format!("SetReleaseRate {rate}")
-                }
-            };
-            inputs.push_str(&format!("{} {} {command}\n", i.control_step, i.sequence));
-        }
-        write_new(&self.root.join("inputs.txt"), inputs.as_bytes())?;
-        write_new(&self.root.join("run.json"), summary.as_bytes())
-    }
-}
 fn key_event(keycode: Keycode) -> Event {
     Event::KeyDown {
         timestamp: 0,
@@ -678,88 +53,7 @@ fn key_event(keycode: Keycode) -> Event {
         repeat: false,
     }
 }
-fn basher_capture(s: &Session) -> bool {
-    matches!(s.scheduler.step_state().control_step, 220 | 260 | 300)
-        && s.inputs.iter().any(|i| {
-            matches!(
-                i.command,
-                InputCommand::Custom(
-                    StartupCommand::AssignBasher(_)
-                        | StartupCommand::AssignMiner(_)
-                        | StartupCommand::AssignBuilder(_)
-                        | StartupCommand::AssignBlocker(_)
-                        | StartupCommand::AssignBomber(_)
-                        | StartupCommand::AssignClimber(_)
-                        | StartupCommand::AssignFloater(_)
-                        | StartupCommand::Nuke
-                )
-            )
-        })
-}
-fn bomber_capture(s: &Session) -> bool {
-    s.inputs.iter().any(|i| {
-        matches!(
-            i.command,
-            InputCommand::Custom(StartupCommand::AssignBomber(_) | StartupCommand::Nuke)
-        )
-    }) && s.actors.iter().any(|a| {
-        let a = a.state();
-        matches!(
-            a.explosion_timer,
-            1 | 16 | 17 | 32 | 33 | 48 | 49 | 64 | 65 | 78
-        ) || (a.action == lemmings_core::MotionAction::OhNo && a.frame == 15)
-            || (a.action == lemmings_core::MotionAction::Exploding && a.removed.is_none())
-            || matches!(a.particle_timer, 1 | 52)
-    })
-}
-fn climber_capture(s: &Session) -> bool {
-    s.inputs.iter().any(|i| {
-        matches!(
-            i.command,
-            InputCommand::Custom(StartupCommand::AssignClimber(_))
-        )
-    }) && s.actors.iter().any(|a| {
-        let a = a.state();
-        matches!(
-            a.action,
-            lemmings_core::MotionAction::Climbing | lemmings_core::MotionAction::Hoisting
-        ) && matches!(a.frame, 0 | 3 | 4 | 7)
-    })
-}
-fn hazard_capture(s: &Session) -> bool {
-    s.hazard_just_happened()
-        || s.actors.iter().any(|a| {
-            let a = a.state();
-            a.removed.is_none()
-                && matches!(
-                    a.action,
-                    lemmings_core::MotionAction::Drowning | lemmings_core::MotionAction::Vaporizing
-                )
-                && matches!(a.frame, 0 | 7 | 13 | 15)
-        })
-        || s.traps()
-            .iter()
-            .flatten()
-            .any(|t| t.triggered() && (t.frame() == 1 || t.frame() == t.frame_count() - 1))
-}
-fn exit_capture(s: &Session) -> bool {
-    s.rescue_just_happened()
-        || s.actors.iter().any(|a| {
-            a.state().action == lemmings_core::MotionAction::Exiting && a.state().removed.is_none()
-        })
-}
-fn floater_capture(s: &Session) -> bool {
-    s.inputs.iter().any(|i| {
-        matches!(
-            i.command,
-            InputCommand::Custom(StartupCommand::AssignFloater(_))
-        )
-    }) && s.actors.iter().any(|a| {
-        let a = a.state();
-        a.action == lemmings_core::MotionAction::Floating
-            && matches!(a.float_index, 0 | 1 | 4 | 5 | 8 | 15)
-    })
-}
+
 fn apply_replay_boundary(
     session: &mut Session,
     replay: &mut std::iter::Peekable<std::vec::IntoIter<lemmings_core::TimedInput<StartupCommand>>>,
@@ -774,159 +68,6 @@ fn apply_replay_boundary(
     {
         session.inputs.push(replay.next().unwrap());
     }
-}
-fn initialize_capture(
-    c: &mut Capture,
-    assets: &Assets,
-    session: &Session,
-    level: LevelId,
-) -> Result<(), Box<dyn Error>> {
-    c.snapshot(session)?;
-    write_new(
-        &c.root.join("asset-info.json"),
-        lemmings_game::diagnostics::asset_info(assets).as_bytes(),
-    )?;
-    write_new(&c.root.join("bash-masks.bin"), &assets.bash_masks)?;
-    write_new(&c.root.join("mine-masks.bin"), &assets.mine_masks)?;
-    let objects: Vec<_> = assets
-        .steel
-        .iter()
-        .zip(&assets.one_way_left)
-        .zip(&assets.one_way_right)
-        .map(|((&steel, &left), &right)| {
-            if steel != 0 {
-                137
-            } else if left != 0 {
-                135
-            } else if right != 0 {
-                136
-            } else {
-                0
-            }
-        })
-        .collect();
-    write_new(&c.root.join("objects.bin"), &objects)?;
-    write_new(
-        &c.root.join("object-map-initial.bin"),
-        session.object_map_data(),
-    )?;
-    write_new(&c.root.join("explosion-mask.bin"), &assets.explosion_mask)?;
-    let trap_metadata: Vec<_> = assets
-        .traps
-        .iter()
-        .flat_map(|trap| {
-            trap.map_or([0, 0, 0], |t| {
-                [t.frame_count(), t.frame(), u8::from(t.continuous())]
-            })
-        })
-        .collect();
-    write_new(&c.root.join("traps.bin"), &trap_metadata)?;
-    let config = &assets.config;
-    let entrances = assets
-        .entrances
-        .iter()
-        .map(|p| format!("[{},{}]", p.x, p.y))
-        .collect::<Vec<_>>()
-        .join(",");
-    let description = format!(
-        "{{\"width\":{},\"height\":{},\"minutes\":{},\"total\":{},\"rate\":{},\"entrances\":[{entrances}],\"pause_glitch\":true,\"nuke_glitch\":true,\"faller_three\":true,\"diggers\":{},\"bashers\":{},\"miners\":{},\"builders\":{},\"blockers\":{},\"bombers\":{},\"climbers\":{},\"floaters\":{},\"level\":{}}}",
-        assets.width,
-        assets.height,
-        config.time_limit_minutes,
-        config.total_lemmings,
-        config.initial_release_rate,
-        assets.diggers,
-        assets.bashers,
-        assets.miners,
-        assets.builders,
-        assets.blockers,
-        assets.bombers,
-        assets.climbers,
-        assets.floaters,
-        level.number()
-    );
-    let description = format!(
-        "{},\"difficulty\":{:?},\"required\":{}}}",
-        description.trim_end_matches('}'),
-        level.difficulty().name(),
-        assets
-            .required
-            .map_or_else(|| "null".into(), |v| v.to_string())
-    );
-    write_new(&c.root.join("config.json"), description.as_bytes())?;
-    Ok(())
-}
-fn run_summary(
-    game: &LevelRun,
-    rendered: u64,
-    observed_events: u64,
-    display: (&str, &str),
-    mode: (bool, bool, Pacing),
-) -> String {
-    let (driver, renderer) = display;
-    let (fast, synthetic, pacing) = mode;
-    let state = game.session.scheduler.step_state();
-    let runtime = sdl2::version::version();
-    let presentation_base_fps = frame_clock::TARGET_FPS;
-    format!(
-        "{{\"control_step\":{},\"iteration\":{},\"frames\":{rendered},\"presentation_base_fps\":{presentation_base_fps},\"input_count\":{},\"events_seen\":{observed_events},\"camera\":{},\"video_driver\":{:?},\"renderer\":{:?},\"sdl_version\":\"{}.{}.{}\",\"timing\":\"{}\",\"synthetic\":{},\"pacing\":{:?},\"rate_numerator\":{},\"rate_denominator\":{}}}",
-        state.control_step,
-        state.iteration,
-        game.session.inputs.len(),
-        game.view.camera,
-        driver,
-        renderer,
-        runtime.major,
-        runtime.minor,
-        runtime.patch,
-        if fast { "fixed-step" } else { "realtime" },
-        synthetic,
-        pacing.label(),
-        pacing.rate().0,
-        pacing.rate().1
-    )
-}
-fn load_assets(
-    options: &Options,
-    level: LevelId,
-) -> Result<(Assets, Option<LevelId>), Box<dyn Error>> {
-    let assets = if let Some(kind) = &options.outcome_scene {
-        Assets::synthetic_completion(if kind == "win" && level.number() == 2 {
-            "loss"
-        } else {
-            kind
-        })
-    } else if let Some((kind, drop)) = options.hazard_scene {
-        Assets::synthetic_hazards(kind, drop)
-    } else if let Some(drop) = options.exit_scene {
-        Assets::synthetic_exit(drop)
-    } else if options.floater_scene {
-        Assets::synthetic_floater()
-    } else if options.climber_scene {
-        Assets::synthetic_climber()
-    } else if options.blocker_scene || options.builder_scene {
-        Assets::synthetic_builder()
-    } else if options.basher_scene {
-        Assets::synthetic_basher()
-    } else if options.synthetic {
-        Assets::synthetic()
-    } else if level.difficulty() == Difficulty::Fun {
-        if level.number() == 1 {
-            assets::load(&options.assets)?
-        } else {
-            assets::load_level(&options.assets, level.number())?
-        }
-    } else {
-        assets::load_id(&options.assets, level)?
-    };
-    let next = if options.synthetic {
-        level
-            .next()
-            .filter(|_| options.outcome_scene.as_deref() == Some("win") && level.number() == 1)
-    } else {
-        level.next()
-    };
-    Ok((assets, next))
 }
 fn run(mut options: Options) -> Result<(), Box<dyn Error>> {
     let level = LevelId::new(options.difficulty, options.level)?;
@@ -1061,6 +202,8 @@ fn run(mut options: Options) -> Result<(), Box<dyn Error>> {
     let mut pending_due = 0u64;
     let mut attempt = 0u32;
     let mut result_rendered = false;
+    let mut last_title = String::new();
+    let mut last_cursor = 0u8;
     let mut transitions = options
         .capture
         .as_ref()
@@ -1382,7 +525,14 @@ fn run(mut options: Options) -> Result<(), Box<dyn Error>> {
                     demo_at = None;
                     // Inputs already queued for the old result must not assign a skill in the new game.
                     for event in pump.poll_iter() {
-                        if matches!(event, Event::Quit { .. }) {
+                        if matches!(
+                            event,
+                            Event::Quit { .. }
+                                | Event::Window {
+                                    win_event: sdl2::event::WindowEvent::Close,
+                                    ..
+                                }
+                        ) {
                             break 'running;
                         }
                     }
@@ -1405,7 +555,10 @@ fn run(mut options: Options) -> Result<(), Box<dyn Error>> {
         let now = Instant::now();
         let elapsed = now.duration_since(previous);
         previous = now;
-        let due = if initial || game.session.result().is_some() {
+        let due = if initial
+            || game.session.result().is_some()
+            || (!audio_visible && !options.fast && elapsed_chunks.is_none())
+        {
             0
         } else if let Some(chunks) = &mut elapsed_chunks {
             game.session.due(Duration::from_micros(
@@ -1422,10 +575,15 @@ fn run(mut options: Options) -> Result<(), Box<dyn Error>> {
             .checked_add(due)
             .ok_or("pending tick overflow")?;
         let remaining = options.steps.map_or(u64::MAX, |end| {
-            end - game.session.scheduler.step_state().control_step
+            end.saturating_sub(game.session.scheduler.step_state().control_step)
         });
+        let tick_budget = if !options.fast && elapsed_chunks.is_none() {
+            64
+        } else {
+            u64::MAX
+        };
         let mut advanced = false;
-        for _ in 0..pending_due.min(remaining) {
+        for _ in 0..pending_due.min(remaining).min(tick_budget) {
             if game.session.result().is_some() {
                 break;
             }
@@ -1483,16 +641,6 @@ fn run(mut options: Options) -> Result<(), Box<dyn Error>> {
         if let (Some(p), Some(begin)) = (&mut performance, audio_begin) {
             p.audio(audio_state, begin.elapsed().as_nanos());
         }
-        if !options.fast {
-            let title = format!(
-                "Oh My Lemmings - {} · F3 FPS · {}",
-                game.assets.title,
-                audio.label()
-            );
-            if canvas.window().title() != title {
-                canvas.window_mut().set_title(&title)?;
-            }
-        }
         let step = game.session.scheduler.step_state().control_step;
         let finished = performance.as_ref().is_some_and(|p| p.done())
             || options.steps.is_some_and(|end| {
@@ -1502,46 +650,50 @@ fn run(mut options: Options) -> Result<(), Box<dyn Error>> {
                     step >= end
                 }
             });
-        let milestone = game.view.panel.capture_pending
-            || game.session.result().is_some()
-            || matches!(step, 0 | 16 | 17 | 34 | 35 | 54 | 60 | 100 | 170 | 340)
-            || basher_capture(&game.session)
-            || bomber_capture(&game.session)
-            || climber_capture(&game.session)
-            || floater_capture(&game.session)
-            || exit_capture(&game.session)
-            || hazard_capture(&game.session)
-            || game.session.actors.iter().any(|a| {
-                a.state().action == lemmings_core::MotionAction::Building
-                    && matches!(a.state().frame, 0 | 9)
-            })
-            || finished
-            || game.session.actors.iter().any(|a| {
-                a.state().action == lemmings_core::MotionAction::Digging
-                    && matches!(a.state().frame, 0 | 8)
-            })
-            || game
-                .session
-                .events
-                .iter()
-                .any(|event| event.starts_with("Input:"));
-        let cursor = if game.session.result().is_some()
+        let (cursor_kind, cursor) = if game.session.result().is_some()
             || !game
                 .view
                 .panel
                 .pointer
                 .is_some_and(|(x, y)| (0..320).contains(&x) && (0..160).contains(&y))
         {
-            &default_cursor
+            (1u8, &default_cursor)
         } else if game.view.selection.hits.primary.is_some() {
-            &selected_cursor
+            (2u8, &selected_cursor)
         } else {
-            &play_cursor
+            (3u8, &play_cursor)
         };
-        if let Some(cursor) = cursor {
+        if cursor_kind != last_cursor
+            && let Some(cursor) = cursor
+        {
             cursor.set();
+            last_cursor = cursor_kind;
         }
-        let take_capture = capture.is_some() && milestone && last_captured != Some(step);
+        let take_capture = capture.is_some()
+            && last_captured != Some(step)
+            && (game.view.panel.capture_pending
+                || game.session.result().is_some()
+                || matches!(step, 0 | 16 | 17 | 34 | 35 | 54 | 60 | 100 | 170 | 340)
+                || basher_capture(&game.session)
+                || bomber_capture(&game.session)
+                || climber_capture(&game.session)
+                || floater_capture(&game.session)
+                || exit_capture(&game.session)
+                || hazard_capture(&game.session)
+                || game.session.actors.iter().any(|a| {
+                    a.state().action == lemmings_core::MotionAction::Building
+                        && matches!(a.state().frame, 0 | 9)
+                })
+                || finished
+                || game.session.actors.iter().any(|a| {
+                    a.state().action == lemmings_core::MotionAction::Digging
+                        && matches!(a.state().frame, 0 | 8)
+                })
+                || game
+                    .session
+                    .events
+                    .iter()
+                    .any(|event| event.starts_with("Input:")));
         let render = initial
             || presentation_dirty
             || (game.session.result().is_some() && !result_rendered)
@@ -1553,16 +705,34 @@ fn run(mut options: Options) -> Result<(), Box<dyn Error>> {
                 frame_clock.due(Instant::now())
             };
         if render {
+            if !options.fast {
+                let title = format!(
+                    "Oh My Lemmings - {} · F3 FPS · {}",
+                    game.assets.title,
+                    audio.label()
+                );
+                if last_title != title {
+                    canvas.window_mut().set_title(&title)?;
+                    last_title = title;
+                }
+            }
             let budget = if options.fast {
                 None
             } else {
                 frame_clock.begin(Instant::now())
             };
             let frame_begin = performance.as_ref().map(|_| Instant::now());
-            let frame = game.view.frame(&game.assets, &game.session)?;
+            let need_classic = !hd_active || take_capture || options.capture_stream;
+            let frame = if need_classic {
+                Some(game.view.frame(&game.assets, &game.session)?)
+            } else {
+                None
+            };
             let cpu_ns = frame_begin.map_or(0, |t| t.elapsed().as_nanos());
             let upload_begin = performance.as_ref().map(|_| Instant::now());
-            texture.update(None, &frame, WIDTH * 3)?;
+            if !hd_active && let Some(frame) = &frame {
+                texture.update(None, frame, WIDTH * 3)?;
+            }
             canvas.set_draw_color(sdl2::pixels::Color::RGB(0, 0, 0));
             canvas.clear();
             if hd_active {
@@ -1585,10 +755,12 @@ fn run(mut options: Options) -> Result<(), Box<dyn Error>> {
                     (WIDTH as u32, HEIGHT as u32)
                 };
                 canvas.set_logical_size(w, h)?;
-                capture
-                    .as_mut()
-                    .unwrap()
-                    .frame(step, &frame, &pixels?, size)?;
+                capture.as_mut().unwrap().frame(
+                    step,
+                    frame.as_deref().expect("classic frame for capture"),
+                    &pixels?,
+                    size,
+                )?;
                 last_captured = Some(step);
                 game.view.panel.capture_pending = false;
             }
@@ -1631,7 +803,9 @@ fn run(mut options: Options) -> Result<(), Box<dyn Error>> {
                 c.snapshot(&game.session)?;
                 if probe % options.render_every == 0 || probe == options.steps.unwrap() {
                     let frame = game.view.frame(&game.assets, &game.session)?;
-                    texture.update(None, &frame, WIDTH * 3)?;
+                    if !hd_active {
+                        texture.update(None, &frame, WIDTH * 3)?;
+                    }
                     canvas.clear();
                     if hd_active {
                         hd_host
@@ -1753,7 +927,7 @@ mod tests {
     #[test]
     fn completed_session_does_not_consume_next_replay_boundary() {
         use lemmings_core::{InputCommand, StartupCommand, TimedInput};
-        let a = super::Assets::synthetic_completion("zero");
+        let a = crate::assets::Assets::synthetic_completion("zero");
         let mut s =
             super::Session::new(a.config, a.entrances, a.width, a.height, a.terrain).unwrap();
         s.configure_completion(a.required.unwrap()).unwrap();
@@ -1769,114 +943,6 @@ mod tests {
         super::apply_replay_boundary(&mut s, &mut replay);
         assert!(s.inputs.is_empty());
         assert!(replay.peek().is_some());
-    }
-
-    use super::*;
-    #[test]
-    fn explicit_original_mode_and_hd_options_cannot_conflict() {
-        let options = Options::parse(["--original"].into_iter().map(str::to_owned))
-            .unwrap()
-            .unwrap();
-        assert!(!options.hd);
-        assert!(options.hd_pack.is_none());
-        for arguments in [
-            vec!["--original", "--hd"],
-            vec!["--original", "--hd-pack", "pack"],
-        ] {
-            assert!(Options::parse(arguments.into_iter().map(str::to_owned)).is_err());
-        }
-    }
-    #[test]
-    fn cli_retains_fun_default_and_validates_rank_and_level_boundaries() {
-        for rank in ["fun", "tricky", "taxing", "mayhem"] {
-            for number in ["1", "30"] {
-                let o = Options::parse(
-                    ["--level", number, "--difficulty", rank]
-                        .into_iter()
-                        .map(str::to_owned),
-                )
-                .unwrap()
-                .unwrap();
-                assert_eq!(o.difficulty.name(), rank);
-                assert_eq!(o.level.to_string(), number);
-            }
-        }
-        assert_eq!(
-            Options::parse(["--level", "2"].into_iter().map(str::to_owned))
-                .unwrap()
-                .unwrap()
-                .difficulty,
-            Difficulty::Fun
-        );
-        for args in [
-            vec!["--difficulty"],
-            vec!["--difficulty", "easy"],
-            vec!["--difficulty", "tricky", "--level", "0"],
-            vec!["--difficulty", "mayhem", "--level", "31"],
-            vec!["--difficulty", "taxing", "--synthetic"],
-        ] {
-            assert!(Options::parse(args.into_iter().map(str::to_owned)).is_err());
-        }
-    }
-
-    #[test]
-    fn streamed_capture_and_virtual_elapsed_require_bounded_offline_capture() {
-        for args in [
-            vec!["--capture-stream"],
-            vec!["--elapsed-replay", "time.txt"],
-            vec!["--capture-stream", "--fast", "--steps", "10"],
-            vec![
-                "--capture-stream",
-                "--fast",
-                "--steps",
-                "10",
-                "--capture",
-                "new",
-                "--result-actions",
-                "restart",
-            ],
-        ] {
-            assert!(Options::parse(args.into_iter().map(str::to_owned)).is_err());
-        }
-        let args = [
-            "--capture-stream",
-            "--fast",
-            "--steps",
-            "10",
-            "--capture",
-            "new",
-            "--elapsed-replay",
-            "time.txt",
-        ];
-        let o = Options::parse(args.into_iter().map(str::to_owned))
-            .unwrap()
-            .unwrap();
-        assert!(o.capture_stream && o.elapsed_replay.is_some());
-    }
-
-    #[test]
-    fn invalid_cli_combinations_and_missing_values_are_rejected() {
-        for args in [
-            vec!["--unknown"],
-            vec!["--result-actions"],
-            vec!["--result-actions", "restart"],
-            vec!["--steps", "10", "--result-actions", "invalid"],
-            vec!["--fast"],
-            vec!["--steps", "0"],
-            vec!["--render-every", "0"],
-            vec!["--capture"],
-            vec!["--pacing"],
-            vec!["--pacing", "unknown"],
-            vec!["--replay", "a", "--demo-input"],
-            vec!["--assets", "a", "--synthetic"],
-        ] {
-            assert!(Options::parse(args.into_iter().map(str::to_owned)).is_err());
-        }
-        assert!(
-            Options::parse(["--help".into()].into_iter())
-                .unwrap()
-                .is_none()
-        );
     }
 }
 

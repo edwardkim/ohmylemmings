@@ -90,8 +90,9 @@ export class AudioHost {
             }
             const game=this.getGame();
             if(this.pipe.prepare(game,audible))this.clear();
-            const state=game.sound_state?JSON.parse(game.sound_state()):{generation:0,playing:true};
-            this.music.sync(audible&&this.musicMode==='custom',state.generation,state.playing);
+            const generation=game.sound_generation?game.sound_generation():(game.sound_state?JSON.parse(game.sound_state()).generation:0);
+            const playing=game.music_playing?game.music_playing():(game.sound_state?JSON.parse(game.sound_state()).playing:true);
+            this.music.sync(audible&&this.musicMode==='custom',generation,playing);
             if(!audible){this.clear();return;}
             const now=this.context.currentTime;
             // Each call schedules at most eight small mono buffers. Neither

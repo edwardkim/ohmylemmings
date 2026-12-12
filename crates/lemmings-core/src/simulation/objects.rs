@@ -6,6 +6,9 @@ pub const OBJECT_FIRE: u8 = 134;
 pub const OBJECT_EXIT: u8 = 129;
 pub const OBJECT_FORCE_LEFT: u8 = 130;
 pub const OBJECT_FORCE_RIGHT: u8 = 131;
+pub const OBJECT_ONE_WAY_LEFT: u8 = 135;
+pub const OBJECT_ONE_WAY_RIGHT: u8 = 136;
+pub const OBJECT_STEEL: u8 = 137;
 pub const OBJECT_BLOCKER: u8 = 138;
 // Game.pas InitializeObjectMap: (1647+16) div4 by (175+16) div4.
 pub const DOS_OBJECT_MAP_WIDTH: usize = 415;

@@ -141,7 +141,9 @@ impl Actor {
                                 .one_way_right
                                 .is_some_and(|m| m.is_solid(s.x, s.y))
                         },
-                        |map| map.read(i64::from(s.x), i64::from(s.y)) == 136,
+                        |map| {
+                            map.read(i64::from(s.x), i64::from(s.y)) == crate::OBJECT_ONE_WAY_RIGHT
+                        },
                     ))
             {
                 if context.objects.is_steel(s.x, s.y) {

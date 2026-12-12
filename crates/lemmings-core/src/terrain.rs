@@ -169,6 +169,51 @@ impl<'a> TerrainMaskMut<'a> {
     }
 }
 
+/// Owned, pre-validated binary terrain buffer (`no_std`, zero `unsafe`).
+/// Validates dimensions, area, length, and 0/1 cell values once on creation so
+/// repeated per-tick borrows avoid O(width * height) re-validation scans.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OwnedTerrainMask<B> {
+    width: usize,
+    height: usize,
+    cells: B,
+}
+impl<B: AsRef<[u8]>> OwnedTerrainMask<B> {
+    pub fn new(width: usize, height: usize, cells: B) -> Result<Self, TerrainMaskError> {
+        TerrainMask::new(width, height, cells.as_ref())?;
+        Ok(Self {
+            width,
+            height,
+            cells,
+        })
+    }
+    pub const fn width(&self) -> usize {
+        self.width
+    }
+    pub const fn height(&self) -> usize {
+        self.height
+    }
+    pub fn as_bytes(&self) -> &[u8] {
+        self.cells.as_ref()
+    }
+    pub fn as_mask(&self) -> TerrainMask<'_> {
+        TerrainMask {
+            width: self.width,
+            height: self.height,
+            cells: self.cells.as_ref(),
+        }
+    }
+}
+impl<B: AsRef<[u8]> + AsMut<[u8]>> OwnedTerrainMask<B> {
+    pub fn as_mask_mut(&mut self) -> TerrainMaskMut<'_> {
+        TerrainMaskMut {
+            width: self.width,
+            height: self.height,
+            cells: self.cells.as_mut(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TerrainMaskError {
     EmptyDimensions { width: usize, height: usize },

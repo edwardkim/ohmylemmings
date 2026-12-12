@@ -248,3 +248,16 @@ fn continuation_keeps_pending_register_delivery_before_the_first_note_attack() {
         assert_eq!(a.driver_state(), b.driver_state());
     }
 }
+
+#[test]
+fn reset_music_preserves_mix_gains() {
+    let bytes = fixture();
+    let image = AdlibImage::parse(&bytes).unwrap();
+    let mut pcm = AdlibPcm::new(image, 44100, AudioRate::DOS_VGA).unwrap();
+    pcm.set_mix(0, 100);
+    pcm.reset_music(0).unwrap();
+    let mut out = [0; 2048];
+    let mut scratch = [AdlibWrite::default(); 256];
+    pcm.render(&mut out, &mut scratch, 4096).unwrap();
+    assert!(out.iter().all(|&s| s == 0));
+}
