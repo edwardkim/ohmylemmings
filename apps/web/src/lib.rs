@@ -307,6 +307,7 @@ impl WebGame {
     }
     /// Presentation diagnostics are separate from version-1 simulation snapshots.
     pub fn view_state(&self) -> String {
+        use lemmings_game::diagnostics::json_string;
         let v = &self.run.view;
         let next = self
             .run
@@ -315,12 +316,12 @@ impl WebGame {
         let next_difficulty = self
             .run
             .next
-            .map_or_else(|| "null".into(), |n| format!("{:?}", n.difficulty().name()));
-        let pointer = format!("{:?}", v.panel.pointer);
-        let held = format!("{:?}", v.panel.held_rate);
-        let selection = format!("{:?}", v.selection);
+            .map_or_else(|| "null".into(), |n| json_string(n.difficulty().name()));
+        let pointer = json_string(&format!("{:?}", v.panel.pointer));
+        let held = json_string(&format!("{:?}", v.panel.held_rate));
+        let selection = json_string(&format!("{:?}", v.selection));
         format!(
-            "{{\"level\":{},\"next\":{next},\"original\":{},\"camera\":{},\"skill\":\"{:?}\",\"right\":{},\"dragging\":{},\"error\":{},\"pointer\":{pointer:?},\"held\":{held:?},\"selection\":{selection:?},\"difficulty\":{:?},\"next_difficulty\":{next_difficulty}}}",
+            "{{\"level\":{},\"next\":{next},\"original\":{},\"camera\":{},\"skill\":\"{:?}\",\"right\":{},\"dragging\":{},\"error\":{},\"pointer\":{pointer},\"held\":{held},\"selection\":{selection},\"difficulty\":{},\"next_difficulty\":{next_difficulty}}}",
             self.run.level.number(),
             self.original(),
             v.camera,
@@ -328,7 +329,7 @@ impl WebGame {
             v.right_mouse,
             v.panel.dragging_map,
             v.result_error,
-            self.run.level.difficulty().name()
+            json_string(self.run.level.difficulty().name())
         )
     }
 
@@ -342,6 +343,32 @@ impl WebGame {
     /// Includes queued pause/resume commands at the current control boundary.
     pub fn paused(&self) -> bool {
         self.run.session.desired_paused()
+    }
+    /// Lightweight per-frame HUD scalars avoiding full diagnostic JSON serialization.
+    /// Returns 0 for Playing, 1 for Won, 2 for Lost.
+    pub fn completion_phase(&self) -> u8 {
+        match self.run.session.result() {
+            None => 0,
+            Some(r) if r.success => 1,
+            Some(_) => 2,
+        }
+    }
+    pub fn alive(&self) -> u32 {
+        self.run
+            .session
+            .actors
+            .iter()
+            .filter(|a| a.state().removed.is_none())
+            .count() as u32
+    }
+    pub fn saved(&self) -> u32 {
+        self.run.session.saved() as u32
+    }
+    pub fn sound_generation(&self) -> f64 {
+        self.run.sound.generation() as f64
+    }
+    pub fn music_playing(&self) -> bool {
+        self.run.sound.music_playing()
     }
 
     /// Return due ticks without simulating. The host explicitly consumes them.
@@ -426,37 +453,7 @@ impl WebGame {
 
     /// Stable, ordered text accepted by the independent desktop replay adapter.
     pub fn input_log(&self) -> String {
-        let mut text = String::new();
-        for input in &self.run.session.inputs {
-            let command = match input.command {
-                InputCommand::Pause => "Pause".into(),
-                InputCommand::Resume => "Resume".into(),
-                InputCommand::Custom(command) => match command {
-                    StartupCommand::Nuke => "Nuke".into(),
-                    StartupCommand::SetReleaseRate(rate) => format!("SetReleaseRate {rate}"),
-                    StartupCommand::AssignDigger(id) => format!("AssignDigger {id}"),
-                    StartupCommand::AssignBasher(id) => format!("AssignBasher {id}"),
-                    StartupCommand::AssignMiner(id) => format!("AssignMiner {id}"),
-                    StartupCommand::AssignBuilder(id) => format!("AssignBuilder {id}"),
-                    StartupCommand::AssignBlocker(id) => format!("AssignBlocker {id}"),
-                    StartupCommand::AssignBomber(id) => format!("AssignBomber {id}"),
-                    StartupCommand::AssignClimber(id) => format!("AssignClimber {id}"),
-                    StartupCommand::AssignFloater(id) => format!("AssignFloater {id}"),
-                    StartupCommand::AssignPointer(r) => format!(
-                        "AssignPointer {:?} {} {} {}",
-                        r.skill,
-                        r.primary,
-                        r.secondary.map_or_else(|| "-".into(), |id| id.to_string()),
-                        r.right_click
-                    ),
-                },
-            };
-            text.push_str(&format!(
-                "{} {} {command}\n",
-                input.control_step, input.sequence
-            ));
-        }
-        text
+        lemmings_game::replay::format_inputs(&self.run.session.inputs)
     }
 
     /// Versioned diagnostic JSON; includes every actor field and queued input.

@@ -1,12 +1,13 @@
 //! Bounded port of the DOS-original ADLIB driver, not an OPL synthesizer.
 //! Instruction offsets and intentional TS differences: issue-74_adlib_stream.md.
-use crate::{AdlibError, AdlibImage};
+use crate::adlib::{EFFECT_START, EFFECT_TABLE, MUSIC_START, MUSIC_TABLE, SOUND_INSTRUMENTS};
+use crate::{ADLIB_IMAGE_SIZE, AdlibError, AdlibImage};
 use core::fmt;
 
 /// Hard ceiling per driver call, also when a caller supplies a larger budget.
 pub const ADLIB_COMMAND_BUDGET: usize = 4096;
 const CHANNELS: usize = 9;
-const BASE: usize = 2926;
+const BASE: usize = MUSIC_TABLE;
 const OPS: [(u8, u8); CHANNELS] = [
     (0, 3),
     (1, 4),
@@ -39,10 +40,30 @@ pub enum AdlibStreamError {
 }
 impl fmt::Display for AdlibStreamError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "invalid AdLib stream: {self:?}")
+        match self {
+            Self::Resource(error) => write!(f, "AdLib resource error: {error}"),
+            Self::Budget => f.write_str("AdLib command budget exceeded"),
+            Self::Capacity { required } => {
+                write!(f, "AdLib write buffer too small; need {required} writes")
+            }
+            Self::Address { offset, count } => {
+                write!(f, "AdLib stream address {offset} (+{count}) out of range")
+            }
+            Self::Opcode(op) => write!(f, "unsupported AdLib opcode 0x{op:02x}"),
+            Self::Instrument(id) => write!(f, "invalid AdLib instrument {id}"),
+            Self::MissingInstrument => f.write_str("AdLib note played before selecting instrument"),
+            Self::StepOverflow => f.write_str("AdLib audio step counter overflow"),
+        }
     }
 }
-impl core::error::Error for AdlibStreamError {}
+impl core::error::Error for AdlibStreamError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Resource(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 impl From<AdlibError> for AdlibStreamError {
     fn from(e: AdlibError) -> Self {
         Self::Resource(e)
@@ -74,8 +95,14 @@ pub struct AdlibPlayer<'a> {
 }
 /// Opaque VM continuation without an asset borrow. Resume against the same
 /// immutable image bytes (the owning adapter may relocate their allocation).
+#[derive(Clone, Copy)]
 pub struct AdlibContinuation {
     state: AdlibState,
+}
+impl AdlibContinuation {
+    pub const fn state_ref(&self) -> &AdlibState {
+        &self.state
+    }
 }
 struct Output<'a> {
     target: Option<&'a mut [AdlibWrite]>,
@@ -135,6 +162,9 @@ impl<'a> AdlibPlayer<'a> {
     pub const fn state(&self) -> AdlibState {
         self.state
     }
+    pub const fn state_ref(&self) -> &AdlibState {
+        &self.state
+    }
     /// Start/restart on the next successful step, preserving the DOS saved key-off values.
     /// Corresponds to clearing the playing flag (AH=5), then queuing AH=3, AL=index+1.
     pub fn request_music(&mut self, index: usize) -> Result<(), AdlibStreamError> {
@@ -184,7 +214,22 @@ impl<'a> AdlibPlayer<'a> {
         };
         let mut replay = *self;
         replay.run(&mut output, command_budget.min(ADLIB_COMMAND_BUDGET))?;
-        *self = next;
+        *self = replay;
+        Ok(output.count)
+    }
+    /// Single-pass execution for callers that already preflighted the call via
+    /// `advance_silent` and verified `writes` capacity.
+    pub fn step_prevalidated(
+        &mut self,
+        writes: &mut [AdlibWrite],
+        command_budget: usize,
+    ) -> Result<usize, AdlibStreamError> {
+        let mut output = Output {
+            target: Some(writes),
+            count: 0,
+            step: self.state.audio_step,
+        };
+        self.run(&mut output, command_budget.min(ADLIB_COMMAND_BUDGET))?;
         Ok(output.count)
     }
     /// Advance and validate one driver call without emitting writes. Returns the
@@ -327,9 +372,9 @@ impl<'a> AdlibPlayer<'a> {
     }
     fn read_stream(&self, i: usize, p: usize, n: usize) -> Result<&'a [u8], AdlibStreamError> {
         let (start, end) = if self.state.channels[i][16] == 2 {
-            (22025, 22125)
+            (EFFECT_START, ADLIB_IMAGE_SIZE)
         } else {
-            (2968, 21731)
+            (MUSIC_START, SOUND_INSTRUMENTS)
         };
         self.read(p, n, start, end)
     }
@@ -354,9 +399,9 @@ impl<'a> AdlibPlayer<'a> {
             return Err(AdlibStreamError::MissingInstrument);
         }
         let (start, end) = if i >= 4 {
-            (21731, 21989)
+            (SOUND_INSTRUMENTS, EFFECT_TABLE)
         } else {
-            (2968, 21731)
+            (MUSIC_START, SOUND_INSTRUMENTS)
         };
         self.read(p, 16, start, end)?;
         Ok(p)
@@ -392,7 +437,7 @@ impl<'a> AdlibPlayer<'a> {
                     }
                     self.state.channels[i][4] = id;
                     let base = if i >= 4 {
-                        21731
+                        SOUND_INSTRUMENTS
                     } else {
                         self.state.instrument_offset
                     };
@@ -425,11 +470,12 @@ impl<'a> AdlibPlayer<'a> {
                 }
                 0x80 => {
                     let pp = word(&self.state.channels[i], 10);
-                    let bytes = self.read(pp, 2, 2968, 21731)?;
+                    let bytes = self.read(pp, 2, MUSIC_START, SOUND_INSTRUMENTS)?;
                     let bar = word(bytes, 0);
                     let (pp, bar) = if bar == 0 {
-                        let lp = BASE + word(self.read(pp + 2, 2, 2968, 21731)?, 0);
-                        let bar = BASE + word(self.read(lp, 2, 2968, 21731)?, 0);
+                        let lp =
+                            BASE + word(self.read(pp + 2, 2, MUSIC_START, SOUND_INSTRUMENTS)?, 0);
+                        let bar = BASE + word(self.read(lp, 2, MUSIC_START, SOUND_INSTRUMENTS)?, 0);
                         (lp + 2, bar)
                     } else {
                         (pp + 2, BASE + bar)

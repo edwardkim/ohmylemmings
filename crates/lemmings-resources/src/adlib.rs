@@ -7,11 +7,11 @@ use lemmings_core::LevelId;
 pub const ADLIB_IMAGE_SIZE: usize = 22125;
 pub const ADLIB_MUSIC_COUNT: usize = 21;
 pub const ADLIB_EFFECT_COUNT: usize = 18;
-const MUSIC_TABLE: usize = 2926;
-const MUSIC_START: usize = MUSIC_TABLE + ADLIB_MUSIC_COUNT * 2;
-const SOUND_INSTRUMENTS: usize = 21731;
-const EFFECT_TABLE: usize = 21989;
-const EFFECT_START: usize = EFFECT_TABLE + ADLIB_EFFECT_COUNT * 2;
+pub(crate) const MUSIC_TABLE: usize = 2926;
+pub(crate) const MUSIC_START: usize = MUSIC_TABLE + ADLIB_MUSIC_COUNT * 2;
+pub(crate) const SOUND_INSTRUMENTS: usize = 21731;
+pub(crate) const EFFECT_TABLE: usize = 21989;
+pub(crate) const EFFECT_START: usize = EFFECT_TABLE + ADLIB_EFFECT_COUNT * 2;
 const MUSIC_CHANNELS: usize = 8; // DOS channel 8 is used for effects.
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -44,10 +44,43 @@ pub enum AdlibError {
 }
 impl fmt::Display for AdlibError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "invalid DOS AdLib resource: {self:?}")
+        match self {
+            Self::Size { actual } => {
+                write!(f, "AdLib image size {actual}, expected {ADLIB_IMAGE_SIZE}")
+            }
+            Self::Sections => f.write_str("ADLIB.DAT must contain exactly one section"),
+            Self::Dat(error) => write!(f, "ADLIB.DAT section error: {error}"),
+            Self::Decompress(error) => write!(f, "ADLIB.DAT decompression error: {error}"),
+            Self::MusicIndex { index } => write!(f, "AdLib music index {index} out of range"),
+            Self::EffectIndex { index } => write!(f, "AdLib effect index {index} out of range"),
+            Self::ChannelCount { track, count } => {
+                write!(f, "AdLib track {track} has invalid channel count {count}")
+            }
+            Self::ZeroSampleRate { track } => {
+                write!(f, "AdLib track {track} has zero sample rate factor")
+            }
+            Self::Range {
+                offset,
+                count,
+                start,
+                end,
+            } => write!(
+                f,
+                "AdLib read {offset}..+{} outside region {start}..{end}",
+                count
+            ),
+        }
     }
 }
-impl core::error::Error for AdlibError {}
+impl core::error::Error for AdlibError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Dat(error) => Some(error),
+            Self::Decompress(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 /// A framed single-section ADLIB.DAT, decoded into caller-owned memory.
 #[derive(Clone, Copy, Debug)]

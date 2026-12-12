@@ -57,10 +57,16 @@ impl<'a, C> InputSchedule<'a, C> {
         let start = self
             .inputs
             .partition_point(|v| v.control_step < control_step);
-        let end = self
+        if self
             .inputs
-            .partition_point(|v| v.control_step <= control_step);
-        &self.inputs[start..end]
+            .get(start)
+            .is_none_or(|v| v.control_step != control_step)
+        {
+            return &[];
+        }
+        let rest = &self.inputs[start..];
+        let count = rest.partition_point(|v| v.control_step == control_step);
+        &rest[..count]
     }
 }
 

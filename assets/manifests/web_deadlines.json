@@ -11,9 +11,10 @@
       "original_path": "apps/web/www/app.js"
     },
     {
-      "path": "apps/web/www/host.js",
+      "path": "tools/performance/reference/issue111-host.js",
       "bytes": 2308,
-      "sha256": "e0b1430ff18410ea21a0283beceb6328652bcc5fa1991f9dfb608227e7a254e6"
+      "sha256": "e0b1430ff18410ea21a0283beceb6328652bcc5fa1991f9dfb608227e7a254e6",
+      "original_path": "apps/web/www/host.js"
     },
     {
       "path": "tools/performance/reference/issue111-audio.js",
@@ -872,5 +873,20 @@
       }
     ],
     "scope": "Relocate original issue111 audio producer to an exact public snapshot. Historical recorded producers, deadline/callback/memory observations and deferred qualification remain unchanged; current local MP3 host has separate feature checks."
+  },
+  "code_improvements_362_364": {
+    "issues": [
+      "https://github.com/edwardkim/ohmylemmings/issues/362",
+      "https://github.com/edwardkim/ohmylemmings/issues/363",
+      "https://github.com/edwardkim/ohmylemmings/issues/364"
+    ],
+    "previous_pins": [
+      {
+        "path": "apps/web/www/host.js",
+        "bytes": 2308,
+        "sha256": "e0b1430ff18410ea21a0283beceb6328652bcc5fa1991f9dfb608227e7a254e6"
+      }
+    ],
+    "scope": "Relocate original issue111 host.js producer to an exact public snapshot before applying sleep/clock regression guards and scalar polling optimizations. Historical deadline/callback/memory observations and deferred qualification remain unchanged."
   }
 }

@@ -45,7 +45,7 @@ pub fn minimap_camera(x: i32, y: i32, width: usize) -> Option<i32> {
     if !(208..311).contains(&x) || !(178..197).contains(&y) {
         return None;
     }
-    Some(((x - 208) * 16 - 176).clamp(0, width.saturating_sub(320).min(i32::MAX as usize) as i32))
+    Some(((x - 208) * 16 - 176).clamp(0, crate::render::max_camera(width)))
 }
 
 /// Presentation input state belongs to the view and resets with each level.

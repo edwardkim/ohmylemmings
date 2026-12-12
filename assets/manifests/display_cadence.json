@@ -869,8 +869,8 @@
   "source": [
     {
       "path": "apps/desktop/src/main.rs",
-      "bytes": 74147,
-      "sha256": "93e8afebefb62a3dac5c93a325b79cf92c6cc771a5152a02304da21ec95d91ac"
+      "bytes": 37178,
+      "sha256": "1c5a56afb5495b67f3932e29a6d61df63b6f1d61993aedcf1e8a13070d8fafa9"
     },
     {
       "path": "apps/desktop/src/frame_clock.rs",
@@ -884,8 +884,8 @@
     },
     {
       "path": "apps/desktop/src/audio.rs",
-      "bytes": 18816,
-      "sha256": "90ab3c8816bc7251ebf91a1e247caddf5a9e4c0583d8d1a89173cd28e2db1b1d"
+      "bytes": 13913,
+      "sha256": "ce9eb542f5658685a7cd61aa96198f3d96bf8f4f0977afcdc3caa8d20abe3936"
     },
     {
       "path": "apps/desktop/src/frame_feedback.rs",
@@ -1769,5 +1769,25 @@
       }
     ],
     "scope": "Maintainer accepted40FPS native presentation target. Display deadlines change; simulation pacing and archived60Hz measurements/NOT READY verdicts are preserved. Web keeps changed-state-only drawing."
+  },
+  "code_improvements_362_364": {
+    "issues": [
+      "https://github.com/edwardkim/ohmylemmings/issues/362",
+      "https://github.com/edwardkim/ohmylemmings/issues/363",
+      "https://github.com/edwardkim/ohmylemmings/issues/364"
+    ],
+    "previous_pins": [
+      {
+        "path": "apps/desktop/src/main.rs",
+        "bytes": 74147,
+        "sha256": "93e8afebefb62a3dac5c93a325b79cf92c6cc771a5152a02304da21ec95d91ac"
+      },
+      {
+        "path": "apps/desktop/src/audio.rs",
+        "bytes": 18816,
+        "sha256": "90ab3c8816bc7251ebf91a1e247caddf5a9e4c0583d8d1a89173cd28e2db1b1d"
+      }
+    ],
+    "scope": "Desktop correctness fixes, HD hot-path skip/caching, and module decomposition (main.rs -> cli.rs/capture.rs, audio.rs -> audio/probe.rs) (#362/#363/#364). Existing historical timing/NOT READY verdicts are preserved; no new performance qualification."
   }
 }

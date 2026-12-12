@@ -112,20 +112,43 @@ impl LevelRun {
             }
             bits
         };
-        let before: Vec<_> = self
-            .session
-            .actors
-            .iter()
-            .map(|actor| {
+        let might_dig = !self.session.desired_paused()
+            && (self.session.actors.iter().any(|actor| {
                 let a = actor.state();
-                (a.id, a.x, a.y, signature(&self.session, a.x, a.y))
-            })
-            .collect();
+                a.removed.is_none() && a.action == lemmings_core::MotionAction::Digging
+            }) || self
+                .session
+                .inputs
+                .iter()
+                .rev()
+                .take_while(|i| i.control_step == control_step)
+                .any(|i| {
+                    matches!(
+                        i.command,
+                        lemmings_core::InputCommand::Custom(
+                            lemmings_core::StartupCommand::AssignDigger(_)
+                                | lemmings_core::StartupCommand::AssignPointer(_)
+                        )
+                    )
+                }));
+        let before: Vec<_> = if might_dig {
+            self.session
+                .actors
+                .iter()
+                .filter(|actor| actor.state().removed.is_none())
+                .map(|actor| {
+                    let a = actor.state();
+                    (a.id, a.x, a.y, signature(&self.session, a.x, a.y))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         self.session.tick()?;
         self.sound.report_dropped(self.session.sound_dropped());
         self.sound.collect(self.session.sounds());
         let step = self.session.scheduler.step_state();
-        if step.iteration != iteration {
+        if might_dig && step.iteration != iteration {
             let mut boundary_sequence = self.session.sounds().len() as u64;
             for actor in &self.session.actors {
                 let a = actor.state();

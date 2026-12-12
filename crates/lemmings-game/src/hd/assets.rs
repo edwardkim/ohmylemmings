@@ -4,12 +4,12 @@
 use super::Control;
 use crate::panel;
 use lemmings_resources::LemmingAnimationInfo;
-use std::fmt;
+use std::{collections::HashMap, fmt};
 
 const MAX_BYTES: usize = 128 * 1024 * 1024;
 const MAX_DIM: u32 = 4096;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum AssetKey {
     Actor {
         slot: u8,
@@ -180,6 +180,7 @@ impl<'a> Atlas<'a> {
 pub struct AssetPack<'a> {
     atlases: Vec<Atlas<'a>>,
     frames: Vec<AssetFrame>,
+    index: HashMap<AssetKey, usize>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -236,13 +237,26 @@ impl<'a> Reader<'a> {
     }
 }
 
+const CRC32_TABLE: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut c = i as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            c = (c >> 1) ^ (0xedb88320 & 0u32.wrapping_sub(c & 1));
+            bit += 1;
+        }
+        table[i] = c;
+        i += 1;
+    }
+    table
+};
+
 pub(super) fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = !0u32;
-    for byte in bytes {
-        crc ^= u32::from(*byte);
-        for _ in 0..8 {
-            crc = (crc >> 1) ^ (0xedb88320 & 0u32.wrapping_sub(crc & 1));
-        }
+    for &byte in bytes {
+        crc = (crc >> 8) ^ CRC32_TABLE[((crc ^ u32::from(byte)) & 0xff) as usize];
     }
     !crc
 }
@@ -261,6 +275,7 @@ impl<'a> AssetPack<'a> {
             let mut result = Self {
                 atlases: Vec::new(),
                 frames: Vec::new(),
+                index: HashMap::new(),
             };
             for _ in 0..count {
                 let size = r.u32()? as usize;
@@ -276,7 +291,8 @@ impl<'a> AssetPack<'a> {
                 }
                 let base = result.atlases.len() as u16;
                 for mut frame in pack.frames {
-                    if result.frames.iter().any(|old| old.key == frame.key) {
+                    let pos = result.frames.len();
+                    if result.index.insert(frame.key, pos).is_some() {
                         return Err(AssetError::DuplicateKey);
                     }
                     frame.atlas += base;
@@ -330,6 +346,7 @@ impl<'a> AssetPack<'a> {
             });
         }
         let mut frames = Vec::with_capacity(frame_count);
+        let mut index = HashMap::with_capacity(frame_count);
         for _ in 0..frame_count {
             let kind = r.u8()?;
             let slot = r.u8()?;
@@ -375,7 +392,8 @@ impl<'a> AssetPack<'a> {
             {
                 return Err(AssetError::Frame);
             }
-            if frames.iter().any(|f: &AssetFrame| f.key == key) {
+            let pos = frames.len();
+            if index.insert(key, pos).is_some() {
                 return Err(AssetError::DuplicateKey);
             }
             frames.push(AssetFrame {
@@ -389,7 +407,11 @@ impl<'a> AssetPack<'a> {
         if r.position != bytes.len() {
             return Err(AssetError::TrailingBytes);
         }
-        Ok(Self { atlases, frames })
+        Ok(Self {
+            atlases,
+            frames,
+            index,
+        })
     }
     pub fn atlases(&self) -> &[Atlas<'a>] {
         &self.atlases
@@ -448,6 +470,6 @@ impl<'a> AssetPack<'a> {
     }
     /// Missing HD states are explicit: no fabricated frame or silent fallback.
     pub fn frame(&self, key: AssetKey) -> Option<&AssetFrame> {
-        self.frames.iter().find(|f| f.key == key)
+        self.index.get(&key).map(|&i| &self.frames[i])
     }
 }

@@ -481,7 +481,11 @@ impl<'a> MainUiRecord<'a> {
     /// Disk order: percent, digits, dash, A..Z. ASCII lowercase aliases uppercase;
     /// spaces, unsupported punctuation and non-ASCII have no stored glyph.
     pub fn panel_glyph(self, character: char) -> Result<UiImage<'a>, MainUiError> {
-        let images = self.images(MainUiImageKind::PanelGlyphs)?;
+        let kind = match self.section {
+            MainUiSection::PanelDigits => MainUiImageKind::VgaPanelGlyphs,
+            _ => MainUiImageKind::PanelGlyphs,
+        };
+        let images = self.images(kind)?;
         let upper = character.to_ascii_uppercase();
         let index = "%0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
             .chars()

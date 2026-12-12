@@ -74,8 +74,37 @@ impl PlanarImage<'_> {
                 actual: output.len(),
             });
         }
-        for (index, pixel) in output.iter_mut().enumerate() {
-            *pixel = self.pixel_at(index);
+        let plane_size = self.mask.len();
+        let planes = usize::from(self.planes);
+        for (byte, chunk) in output.chunks_exact_mut(8).enumerate() {
+            let m = self.mask[byte];
+            let p0 = self.colors[byte];
+            let p1 = if planes > 1 {
+                self.colors[plane_size + byte]
+            } else {
+                0
+            };
+            let p2 = if planes > 2 {
+                self.colors[plane_size * 2 + byte]
+            } else {
+                0
+            };
+            let p3 = if planes > 3 {
+                self.colors[plane_size * 3 + byte]
+            } else {
+                0
+            };
+            for (bit_idx, pixel) in chunk.iter_mut().enumerate() {
+                let shift = 7 - bit_idx;
+                let color = ((p0 >> shift) & 1)
+                    | (((p1 >> shift) & 1) << 1)
+                    | (((p2 >> shift) & 1) << 2)
+                    | (((p3 >> shift) & 1) << 3);
+                *pixel = IndexedPixel {
+                    color,
+                    opaque: ((m >> shift) & 1) != 0,
+                };
+            }
         }
         Ok(())
     }
@@ -174,7 +203,7 @@ impl<'a> VgagrImages<'a> {
             images.terrain(slot)?;
         }
         for slot in 0..GROUND_OBJECT_COUNT {
-            images.object(slot)?;
+            images.validate_object(slot)?;
         }
         Ok(images)
     }
@@ -212,7 +241,21 @@ impl<'a> VgagrImages<'a> {
         )
         .map(Some)
     }
+    /// Pre-validated during `VgagrImages::new`; O(1) accessor without re-scanning frames.
     pub fn object(self, slot: usize) -> Result<Option<ObjectFrames<'a>>, VgagrError> {
+        let meta = self.ground.object(slot).ok_or(VgagrError::Slot {
+            kind: ImageKind::Object,
+            index: slot,
+        })?;
+        if meta.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(ObjectFrames {
+            bytes: self.objects,
+            meta,
+        }))
+    }
+    fn validate_object(self, slot: usize) -> Result<Option<ObjectFrames<'a>>, VgagrError> {
         let meta = self.ground.object(slot).ok_or(VgagrError::Slot {
             kind: ImageKind::Object,
             index: slot,

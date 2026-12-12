@@ -6,23 +6,23 @@
   "source": [
     {
       "path": "apps/web/www/app.js",
-      "bytes": 18905,
-      "sha256": "61224cc7c371d601e82bd64c920b6275d4213fd7e88c0da3fafcd5d463a3f50b"
+      "bytes": 19246,
+      "sha256": "fbe2a696c3e36005634913052d95416d95b5870c559303a8aad15f7a0a5d3f7d"
     },
     {
       "path": "apps/web/www/host.js",
-      "bytes": 2308,
-      "sha256": "e0b1430ff18410ea21a0283beceb6328652bcc5fa1991f9dfb608227e7a254e6"
+      "bytes": 2502,
+      "sha256": "80f63abf45a5b74838a8adb9fe798c964e66ee4b13692e81c95d911632478668"
     },
     {
       "path": "apps/web/www/controls.js",
-      "bytes": 4793,
-      "sha256": "4cc84e9fc1feb7c35e267888f9c9dd840b68ec6e2a3736977dc42a6903bdad2c"
+      "bytes": 4923,
+      "sha256": "bd1c4e5b5e1efc7efddaa3bb5ce32fb67c5ce0a8570c47b6cca738b364db6259"
     },
     {
       "path": "apps/web/www/audio.js",
-      "bytes": 6893,
-      "sha256": "49238d57ca15e4458112eafd90057f1ebac0f31079daf6b8a7cd5f162108d0db"
+      "bytes": 7049,
+      "sha256": "a602d8ffaf3af11b329d2e19aa0a1e756d331f36c8f1b354013de08a846a4eef"
     },
     {
       "path": "tools/performance/live.js",
@@ -659,5 +659,35 @@
       }
     ],
     "scope": "Optional WebGPU/Canvas2D presentation selection; historical dispatch observations, comparison, source snapshots and deferred qualification remain unchanged. No new timing qualification."
+  },
+  "code_improvements_362_364": {
+    "issues": [
+      "https://github.com/edwardkim/ohmylemmings/issues/362",
+      "https://github.com/edwardkim/ohmylemmings/issues/363",
+      "https://github.com/edwardkim/ohmylemmings/issues/364"
+    ],
+    "previous_pins": [
+      {
+        "path": "apps/web/www/app.js",
+        "bytes": 18905,
+        "sha256": "61224cc7c371d601e82bd64c920b6275d4213fd7e88c0da3fafcd5d463a3f50b"
+      },
+      {
+        "path": "apps/web/www/host.js",
+        "bytes": 2308,
+        "sha256": "e0b1430ff18410ea21a0283beceb6328652bcc5fa1991f9dfb608227e7a254e6"
+      },
+      {
+        "path": "apps/web/www/controls.js",
+        "bytes": 4793,
+        "sha256": "4cc84e9fc1feb7c35e267888f9c9dd840b68ec6e2a3736977dc42a6903bdad2c"
+      },
+      {
+        "path": "apps/web/www/audio.js",
+        "bytes": 6893,
+        "sha256": "49238d57ca15e4458112eafd90057f1ebac0f31079daf6b8a7cd5f162108d0db"
+      }
+    ],
+    "scope": "Correctness fixes, scalar WASM polling, WebGPU batching/reuse, and host deduplication (#362/#363/#364). Historical dispatch observations, comparison, source snapshots and deferred qualification remain unchanged; no new timing qualification."
   }
 }

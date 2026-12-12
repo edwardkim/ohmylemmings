@@ -48,6 +48,7 @@ struct Original {
     terrain_images: Vec<u8>,
     object_images: Vec<u8>,
     special_record: Option<Vec<u8>>,
+    base_terrain: Option<(Vec<IndexedPixel>, [Rgb6; 8])>,
 }
 /// Host-supplied, case-sensitive logical asset names, independent of paths or URLs.
 ///
@@ -104,6 +105,9 @@ pub fn object_frame(
             }
         }
     } else if continuous {
+        if count == 0 {
+            return 0;
+        }
         // #30: DOS performs one initial object update. At matching F00 actor/
         // entrance images its startup counter is native iteration + 1. Thus the
         // visible continuous frame is first + iteration + 2 (entrances differ).
@@ -234,25 +238,14 @@ impl Assets {
         let bashers = header.skills[5];
         let mut one_way_left = vec![0; LEVEL_TERRAIN_PIXEL_COUNT];
         let mut one_way_right = vec![0; LEVEL_TERRAIN_PIXEL_COUNT];
-        // DOS rounds object origins down to the 4-pixel object-map grid;
-        // later object trigger rectangles overwrite earlier steel/objects.
-        for object in resolved.base_record().objects().filter(|o| o.slot < 16) {
-            let meta = ground
-                .object(usize::from(object.id))
-                .ok_or("object metadata missing")?;
-            let rect = meta.trigger_rect();
-            let left = (object.x & !3) + rect.left;
-            let top = (i32::from(object.y) & !3) + rect.top;
-            for y in top.max(0)..(top + i32::from(rect.height)).min(LEVEL_TERRAIN_HEIGHT as i32) {
-                for x in left.max(0)..(left + i32::from(rect.width)).min(LEVEL_TERRAIN_WIDTH as i32)
-                {
-                    let i = y as usize * LEVEL_TERRAIN_WIDTH + x as usize;
-                    steel[i] = u8::from(meta.trigger_effect == 9);
-                    one_way_left[i] = u8::from(meta.trigger_effect == 7);
-                    one_way_right[i] = u8::from(meta.trigger_effect == 8);
-                }
-            }
-        }
+        apply_object_material_masks(
+            resolved.base_record(),
+            ground,
+            &mut steel,
+            &mut one_way_left,
+            &mut one_way_right,
+        )?;
+        let base_palette = terrain.palette();
         let mut scene = vec![ScenePixel::default(); LEVEL_TERRAIN_PIXEL_COUNT];
         let scene = compose_objects(
             resolved.base_record(),
@@ -272,10 +265,11 @@ impl Assets {
             })
             .collect();
         let main = read(source, "MAIN.DAT")?;
+        let main_file = MainDatFile::parse(&main)?;
         let mut sprites = vec![0; LEMMING_SPRITE_DATA_SIZE];
-        MainDatFile::parse(&main)?.decode_sprites_into(&mut sprites)?;
+        main_file.decode_sprites_into(&mut sprites)?;
         let mut masks = [0; MAIN_MASK_RECORD_SIZE];
-        MainDatFile::parse(&main)?.decode_masks_into(&mut masks)?;
+        main_file.decode_masks_into(&mut masks)?;
         let config = StartupConfig {
             time_limit_minutes: header.minutes,
             total_lemmings: u32::from(header.total),
@@ -315,7 +309,7 @@ impl Assets {
             screen_x: i32::from(header.screen_x),
             sprites,
             palette,
-            panel: crate::panel::Art::load(&MainDatFile::parse(&main)?)?,
+            panel: crate::panel::Art::load(&main_file)?,
             original: Some(Original {
                 graphics: u8::try_from(header.graphics)?,
                 level: record,
@@ -323,6 +317,7 @@ impl Assets {
                 terrain_images,
                 object_images,
                 special_record,
+                base_terrain: Some((canvas, base_palette)),
             }),
         })
     }
@@ -578,14 +573,20 @@ impl Assets {
         let level = LevelRecord::parse(&original.level)?;
         let ground = GroundRecord::parse(&original.ground)?;
         let images = VgagrImages::new(ground, &original.terrain_images, &original.object_images)?;
-        let mut terrain = vec![IndexedPixel::default(); self.width * self.height];
-        let terrain = compose_level_terrain(
-            level,
-            images,
-            original.special_record.as_deref(),
-            &mut terrain,
-        )?;
-        let mut edited = terrain.pixels().to_vec();
+        let (mut edited, base_palette) =
+            if let Some((base_pixels, palette)) = &original.base_terrain {
+                (base_pixels.clone(), *palette)
+            } else {
+                let mut canvas = vec![IndexedPixel::default(); self.width * self.height];
+                let composed = compose_level_terrain(
+                    level,
+                    images,
+                    original.special_record.as_deref(),
+                    &mut canvas,
+                )?;
+                let palette = composed.palette();
+                (canvas, palette)
+            };
         for ((pixel, &solid), &brick) in edited.iter_mut().zip(mask).zip(brick_mask) {
             if solid == 0 {
                 *pixel = IndexedPixel::default();
@@ -598,9 +599,8 @@ impl Assets {
                 };
             }
         }
-        let terrain = terrain
-            .with_pixels(&edited)
-            .ok_or("invalid edited terrain")?;
+        let terrain =
+            LevelTerrain::from_parts(&edited, base_palette).ok_or("invalid edited terrain")?;
         let mut indices = [0; 32];
         let mut compact = 0;
         for object in level.objects() {
@@ -635,15 +635,17 @@ impl Assets {
             ObjectFrameSelection::Explicit(&indices),
             &mut output,
         )?;
-        Ok((0..self.width * self.height)
-            .map(|i| {
-                let pixel = scene.pixels()[i];
-                if pixel.terrain && !pixel.object && brick_mask[i] == 1 {
+        let brick_rgb = scene.palette()[7];
+        Ok(scene
+            .pixels()
+            .iter()
+            .zip(brick_mask)
+            .map(|(&pixel, &brick)| {
+                if pixel.terrain && !pixel.object && brick == 1 {
                     // Special terrain RGB differs from the game/object palette.
-                    let [r, g, b] = scene.palette()[7];
-                    [r, g, b, 255]
+                    [brick_rgb[0], brick_rgb[1], brick_rgb[2], 255]
                 } else {
-                    scene.rgba(i % self.width, i / self.width).unwrap()
+                    scene.pixel_rgba(pixel)
                 }
             })
             .collect())
@@ -678,6 +680,33 @@ fn compose_level_terrain<'a>(
     }
 }
 
+fn apply_object_material_masks(
+    level: LevelRecord<'_>,
+    ground: GroundRecord<'_>,
+    steel: &mut [u8],
+    one_way_left: &mut [u8],
+    one_way_right: &mut [u8],
+) -> Result<(), Box<dyn Error>> {
+    // DOS compacts active non-entrance objects to the first 16 entries and
+    // rounds origins down to the 4-pixel object-map grid.
+    for object in level.objects().filter(|o| o.id != 1).take(16) {
+        let meta = ground
+            .object(usize::from(object.id))
+            .ok_or("object metadata missing")?;
+        let rect = meta.trigger_rect();
+        let left = (object.x & !3) + rect.left;
+        let top = (i32::from(object.y) & !3) + rect.top;
+        for y in top.max(0)..(top + i32::from(rect.height)).min(LEVEL_TERRAIN_HEIGHT as i32) {
+            for x in left.max(0)..(left + i32::from(rect.width)).min(LEVEL_TERRAIN_WIDTH as i32) {
+                let i = y as usize * LEVEL_TERRAIN_WIDTH + x as usize;
+                steel[i] = u8::from(meta.trigger_effect == 9);
+                one_way_left[i] = u8::from(meta.trigger_effect == 7);
+                one_way_right[i] = u8::from(meta.trigger_effect == 8);
+            }
+        }
+    }
+    Ok(())
+}
 fn build_object_map(
     level: LevelRecord<'_>,
     ground: GroundRecord<'_>,
@@ -975,6 +1004,7 @@ mod tests {
             terrain_images: Vec::new(),
             object_images: Vec::new(),
             special_record: None,
+            base_terrain: None,
         });
         let mut mask = vec![0; a.width * a.height];
         let mut bricks = mask.clone();
@@ -1028,5 +1058,42 @@ mod tests {
         }
         assert_eq!(object_frame(false, true, 0, 6, u64::MAX), 5);
         assert_eq!(object_frame(false, true, 0, 1, u64::MAX), 0);
+        assert_eq!(object_frame(false, true, 0, 0, 42), 0);
+    }
+    #[test]
+    fn material_masks_follow_compact_non_entrance_limit_matching_object_map() {
+        let mut level = [0; LEVEL_RECORD_SIZE];
+        for offset in [1, 3, 5, 7] {
+            level[offset] = 1;
+        }
+        level[288..1888].fill(255);
+        // Slot 0: entrance at world x=0, y=16 (raw x=16)
+        level[32..40].copy_from_slice(&[0, 16, 0, 16, 0, 1, 0, 0]);
+        // Slots 1..=17: steel objects at world x=0, 4, ..., 64 (raw x=16 + (slot-1)*4)
+        for slot in 1..=17 {
+            let at = 32 + slot * 8;
+            let raw_x = (16 + (slot as u16 - 1) * 4).to_be_bytes();
+            level[at..at + 8].copy_from_slice(&[raw_x[0], raw_x[1], 0, 16, 0, 2, 0, 0]);
+        }
+        let mut ground = vec![0; GROUND_RECORD_SIZE];
+        // Object id 1 (entrance) with a non-empty trigger rect (must not clear steel)
+        ground[28 + 14..28 + 21].copy_from_slice(&[0, 0, 1, 0, 1, 1, 0]);
+        // Object id 2 (steel trigger effect 9)
+        ground[2 * 28 + 14..2 * 28 + 21].copy_from_slice(&[0, 0, 1, 0, 1, 1, 9]);
+        let mut steel = vec![0; LEVEL_TERRAIN_PIXEL_COUNT];
+        let mut left = vec![0; LEVEL_TERRAIN_PIXEL_COUNT];
+        let mut right = vec![0; LEVEL_TERRAIN_PIXEL_COUNT];
+        apply_object_material_masks(
+            LevelRecord::parse(&level).unwrap(),
+            GroundRecord::parse(&ground).unwrap(),
+            &mut steel,
+            &mut left,
+            &mut right,
+        )
+        .unwrap();
+        let row = 16 * LEVEL_TERRAIN_WIDTH;
+        assert_eq!(steel[row], 1); // entrance in slot 0 did not overwrite steel at x=0
+        assert_eq!(steel[row + 60], 1); // slot 16 (16th non-entrance, x=60) is included
+        assert_eq!(steel[row + 64], 0); // slot 17 (17th non-entrance, x=64) is excluded
     }
 }

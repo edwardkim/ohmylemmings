@@ -2,7 +2,9 @@ use crate::pacing::{Pacing, PlaybackClock};
 use crate::sound::{self, SessionSound};
 use lemmings_core::*;
 use std::cell::Cell;
-use std::{error::Error, fmt::Write as _, time::Duration};
+use std::{error::Error, time::Duration};
+
+mod snapshot;
 
 pub struct Session {
     pub scheduler: StartupScheduler,
@@ -22,23 +24,24 @@ pub struct Session {
     pub remaining_climbers: u16,
     pub remaining_floaters: u16,
     explosion_mask: [u8; 44],
-    visual_blast: Option<(Vec<u8>, Vec<u8>)>,
+    visual_blast_active: bool,
+    visual_blast_buf: Option<(Vec<u8>, Vec<u8>)>,
     object_map: Option<Vec<u8>>,
-    has_exit: bool,
     rescued_this_tick: bool,
     traps: TrapStates,
     hazard_changed: bool,
     completion: Option<CompletionRules>,
     result: Option<LevelResult>,
     brick_mask: Vec<u8>,
+    has_bricks: bool,
     mine_masks: [u8; 104],
     bash_masks: [u8; 160],
-    one_way_left: Vec<u8>,
-    one_way_right: Vec<u8>,
-    steel: Vec<u8>,
+    one_way_left: OwnedTerrainMask<Vec<u8>>,
+    one_way_right: OwnedTerrainMask<Vec<u8>>,
+    steel: OwnedTerrainMask<Vec<u8>>,
     clock: PlaybackClock,
     entrances: Vec<EntrancePoint>,
-    terrain: Vec<u8>,
+    terrain: OwnedTerrainMask<Vec<u8>>,
     width: usize,
     height: usize,
 }
@@ -50,7 +53,7 @@ impl Session {
         height: usize,
         terrain: Vec<u8>,
     ) -> Result<Self, Box<dyn Error>> {
-        TerrainMask::new(width, height, &terrain)?;
+        let terrain = OwnedTerrainMask::new(width, height, terrain)?;
         if entrances.len() != usize::from(config.entrance_count) {
             return Err("entrance count mismatch".into());
         }
@@ -58,6 +61,10 @@ impl Session {
             point.x.checked_add(24).ok_or("entrance x overflow")?;
             point.y.checked_add(14).ok_or("entrance y overflow")?;
         }
+        let area = width * height;
+        let one_way_left = OwnedTerrainMask::new(width, height, vec![0; area])?;
+        let one_way_right = OwnedTerrainMask::new(width, height, vec![0; area])?;
+        let steel = OwnedTerrainMask::new(width, height, vec![0; area])?;
         Ok(Self {
             scheduler: StartupScheduler::new(config)?,
             actors: Vec::new(),
@@ -76,20 +83,21 @@ impl Session {
             remaining_climbers: 0,
             remaining_floaters: 0,
             explosion_mask: [0; 44],
-            visual_blast: None,
+            visual_blast_active: false,
+            visual_blast_buf: None,
             object_map: None,
-            has_exit: false,
             rescued_this_tick: false,
             traps: [None; 16],
             hazard_changed: false,
             completion: None,
             result: None,
-            brick_mask: vec![0; width * height],
+            brick_mask: vec![0; area],
+            has_bricks: false,
             mine_masks: [0; 104],
             bash_masks: [0; 160],
-            one_way_left: vec![0; width * height],
-            one_way_right: vec![0; width * height],
-            steel: vec![0; width * height],
+            one_way_left,
+            one_way_right,
+            steel,
             clock: PlaybackClock::new(Pacing::Reference),
             entrances,
             terrain,
@@ -118,46 +126,31 @@ impl Session {
     pub const fn completion_rules(&self) -> Option<CompletionRules> {
         self.completion
     }
-    pub fn completion_snapshot(&self) -> String {
-        let Some(rules) = self.completion else {
-            return "null".into();
-        };
-        let denominator = self.scheduler.nuke_state().max_lemmings;
-        let done = percentage(self.saved() as u32, denominator);
-        let phase = self
-            .result
-            .map_or("Playing", |r| if r.success { "Won" } else { "Lost" });
-        let reason = self
-            .result
-            .map_or_else(|| "null".into(), |r| format!("\"{:?}\"", r.reason));
-        format!(
-            "{{\"phase\":\"{phase}\",\"reason\":{reason},\"original_total\":{},\"lemming_count\":{denominator},\"required\":{},\"rescued\":{},\"target_percent\":{},\"rescued_percent\":{done}}}",
-            rules.total(),
-            rules.required(),
-            self.saved(),
-            rules.target_percent()
-        )
-    }
     pub fn configure_digger(
         &mut self,
         remaining: u16,
         steel: Vec<u8>,
     ) -> Result<(), Box<dyn Error>> {
-        TerrainMask::new(self.width, self.height, &steel)?;
+        self.steel = OwnedTerrainMask::new(self.width, self.height, steel)?;
         self.remaining_diggers = remaining;
-        self.steel = steel;
         Ok(())
     }
     pub fn render_terrain(&self) -> &[u8] {
-        self.visual_blast.as_ref().map_or(self.terrain(), |v| &v.0)
+        if self.visual_blast_active {
+            &self.visual_blast_buf.as_ref().expect("active blast").0
+        } else {
+            self.terrain()
+        }
     }
     pub fn render_bricks(&self) -> &[u8] {
-        self.visual_blast
-            .as_ref()
-            .map_or(self.brick_mask(), |v| &v.1)
+        if self.visual_blast_active {
+            &self.visual_blast_buf.as_ref().expect("active blast").1
+        } else {
+            self.brick_mask()
+        }
     }
     pub fn terrain(&self) -> &[u8] {
-        &self.terrain
+        self.terrain.as_bytes()
     }
     pub fn configure_basher(
         &mut self,
@@ -166,29 +159,13 @@ impl Session {
         left: Vec<u8>,
         right: Vec<u8>,
     ) -> Result<(), Box<dyn Error>> {
-        TerrainMask::new(self.width, self.height, &left)?;
-        TerrainMask::new(self.width, self.height, &right)?;
+        let one_way_left = OwnedTerrainMask::new(self.width, self.height, left)?;
+        let one_way_right = OwnedTerrainMask::new(self.width, self.height, right)?;
         self.remaining_bashers = remaining;
         self.bash_masks = masks;
-        self.one_way_left = left;
-        self.one_way_right = right;
+        self.one_way_left = one_way_left;
+        self.one_way_right = one_way_right;
         Ok(())
-    }
-    pub fn digger_snapshot(&self) -> String {
-        let hash = self.terrain.iter().fold(0xcbf29ce484222325u64, |h, &v| {
-            (h ^ u64::from(v)).wrapping_mul(0x100000001b3)
-        });
-        let flags: Vec<_> = self
-            .actors
-            .iter()
-            .filter(|a| a.state().new_digger)
-            .map(|a| a.state().id.to_string())
-            .collect();
-        format!(
-            "{{\"remaining\":{},\"new_diggers\":[{}],\"terrain_fnv1a64\":\"{hash:016x}\"}}",
-            self.remaining_diggers,
-            flags.join(",")
-        )
     }
     pub fn configure_miner(&mut self, remaining: u16, masks: [u8; 104]) {
         self.remaining_miners = remaining;
@@ -207,7 +184,6 @@ impl Session {
             &cells,
         )?;
         self.remaining_blockers = remaining;
-        self.has_exit = cells.contains(&OBJECT_EXIT);
         self.object_map = Some(cells);
         Ok(())
     }
@@ -219,27 +195,6 @@ impl Session {
     }
     pub fn hazard_just_happened(&self) -> bool {
         self.hazard_changed
-    }
-    pub fn hazards_snapshot(&self) -> String {
-        let traps = self
-            .traps
-            .iter()
-            .enumerate()
-            .filter_map(|(i, t)| t.map(|t| format!("[{i},{},{}]", t.frame(), t.triggered())))
-            .collect::<Vec<_>>()
-            .join(",");
-        let count = |reason| {
-            self.actors
-                .iter()
-                .filter(|a| a.state().removed == Some(reason))
-                .count()
-        };
-        format!(
-            "{{\"traps\":[{traps}],\"drowned\":{},\"vaporized\":{},\"trapped\":{}}}",
-            count(RemovalReason::Drowned),
-            count(RemovalReason::Vaporized),
-            count(RemovalReason::Trapped)
-        )
     }
     pub fn object_map_data(&self) -> &[u8] {
         self.object_map.as_deref().unwrap_or(&[])
@@ -253,88 +208,11 @@ impl Session {
             .filter(|a| a.state().removed == Some(RemovalReason::Rescued))
             .count()
     }
-    pub fn exit_snapshot(&self) -> String {
-        let exiting = self
-            .actors
-            .iter()
-            .filter_map(|a| {
-                let s = a.state();
-                (s.action == MotionAction::Exiting && s.removed.is_none()).then(|| s.id.to_string())
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        format!("{{\"saved\":{},\"exiting\":[{exiting}]}}", self.saved())
-    }
-    pub fn blocker_snapshot(&self) -> String {
-        let fields = self
-            .actors
-            .iter()
-            .filter_map(|a| {
-                a.state()
-                    .blocker_saved
-                    .map(|saved| format!("[{}, {:?}]", a.state().id, saved))
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        let cached = self
-            .actors
-            .iter()
-            .map(|a| {
-                format!(
-                    "[{},{},{}]",
-                    a.state().id,
-                    a.state().object_below,
-                    a.state().object_in_front
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        let hash = self
-            .object_map_data()
-            .iter()
-            .fold(0xcbf29ce484222325u64, |h, &v| {
-                (h ^ u64::from(v)).wrapping_mul(0x100000001b3)
-            });
-        format!(
-            "{{\"remaining\":{},\"fields\":[{fields}],\"objects\":[{cached}],\"object_map_fnv1a64\":\"{hash:016x}\"}}",
-            self.remaining_blockers
-        )
-    }
     pub fn configure_floater(&mut self, remaining: u16) {
         self.remaining_floaters = remaining;
     }
-    pub fn floater_snapshot(&self) -> String {
-        let states = self
-            .actors
-            .iter()
-            .map(|a| {
-                let s = a.state();
-                format!("[{},{},{}]", s.id, s.is_floater, s.float_index)
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        format!(
-            "{{\"remaining\":{},\"actors\":[{states}]}}",
-            self.remaining_floaters
-        )
-    }
     pub fn configure_climber(&mut self, remaining: u16) {
         self.remaining_climbers = remaining;
-    }
-    pub fn climber_snapshot(&self) -> String {
-        let states = self
-            .actors
-            .iter()
-            .map(|a| {
-                let s = a.state();
-                format!("[{},{},{}]", s.id, s.is_climber, s.walking_once)
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        format!(
-            "{{\"remaining\":{},\"actors\":[{states}]}}",
-            self.remaining_climbers
-        )
     }
     pub fn configure_bomber(
         &mut self,
@@ -348,42 +226,11 @@ impl Session {
         self.explosion_mask = mask;
         Ok(())
     }
-    pub fn bomber_snapshot(&self) -> String {
-        let states = self
-            .actors
-            .iter()
-            .map(|a| {
-                let s = a.state();
-                format!(
-                    "[{},{},{},{}]",
-                    s.id, s.explosion_timer, s.particle_timer, s.particle_frame
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        format!(
-            "{{\"remaining\":{},\"actors\":[{states}]}}",
-            self.remaining_bombers
-        )
-    }
     pub fn configure_builder(&mut self, remaining: u16) {
         self.remaining_builders = remaining;
     }
     pub fn brick_mask(&self) -> &[u8] {
         &self.brick_mask
-    }
-    pub fn builder_snapshot(&self) -> String {
-        let bricks = self
-            .actors
-            .iter()
-            .filter(|a| a.state().action == MotionAction::Building)
-            .map(|a| format!("[{},{}]", a.state().id, a.state().bricks_left))
-            .collect::<Vec<_>>()
-            .join(",");
-        format!(
-            "{{\"remaining\":{},\"bricks\":[{bricks}]}}",
-            self.remaining_builders
-        )
     }
     pub fn desired_paused(&self) -> bool {
         self.inputs
@@ -478,7 +325,24 @@ impl Session {
         let mut hazard_changed = false;
         let mut spawn = None;
         let schedule = InputSchedule::new(&self.inputs)?;
-        let steel = TerrainMask::new(self.width, self.height, &self.steel)?;
+        if let Some(cells) = &self.object_map {
+            for code in cells.iter().copied().chain(
+                self.actors
+                    .iter()
+                    .filter_map(|a| a.state().blocker_saved)
+                    .flatten(),
+            ) {
+                if code < 128
+                    && !self
+                        .traps
+                        .get(usize::from(code))
+                        .is_some_and(Option::is_some)
+                {
+                    return Err(MotionError::MissingTrap(code).into());
+                }
+            }
+        }
+        let steel = self.steel.as_mask();
         let actors = &mut self.actors;
         let remaining = &mut self.remaining_diggers;
         let bashers = &mut self.remaining_bashers;
@@ -493,16 +357,8 @@ impl Session {
             object_map: None,
             masks: &self.bash_masks,
             steel,
-            one_way_left: Some(TerrainMask::new(
-                self.width,
-                self.height,
-                &self.one_way_left,
-            )?),
-            one_way_right: Some(TerrainMask::new(
-                self.width,
-                self.height,
-                &self.one_way_right,
-            )?),
+            one_way_left: Some(self.one_way_left.as_mask()),
+            one_way_right: Some(self.one_way_right.as_mask()),
         };
         let mining = MiningContext::new(&self.mine_masks, context);
         let outcome = self.scheduler.step_with_skills(
@@ -511,10 +367,11 @@ impl Session {
                 let mut remote = false;
                 let mut fallback_primary = None;
                 let command = if let StartupCommand::AssignPointer(request) = command {
-                    let Some(primary) = actors.iter().find(|a| a.state().id == request.primary)
+                    let Ok(idx) = actors.binary_search_by_key(&request.primary, |a| a.state().id)
                     else {
                         return false;
                     };
+                    let primary = &actors[idx];
                     let Some(id) = request.target(primary.state()) else {
                         return false;
                     };
@@ -538,9 +395,10 @@ impl Session {
                     _ => return false,
                 };
                 let accepted = actors
-                    .iter_mut()
-                    .find(|a| a.state().id == id)
-                    .is_some_and(|a| {
+                    .binary_search_by_key(&id, |a| a.state().id)
+                    .ok()
+                    .is_some_and(|idx| {
+                        let a = &mut actors[idx];
                         let mut apply = |a: &mut Actor| {
                             if matches!(command, StartupCommand::AssignFloater(_)) {
                                 return a.assign_floater(floaters);
@@ -682,9 +540,22 @@ impl Session {
             )?);
         }
         if outcome.iteration.is_some() {
-            self.visual_blast = None;
+            self.visual_blast_active = false;
             let mut blast_pixels = Vec::new();
+            let may_erase = self.actors.iter().any(|a| {
+                let s = a.state();
+                s.removed.is_none()
+                    && matches!(
+                        s.action,
+                        MotionAction::Digging
+                            | MotionAction::Bashing
+                            | MotionAction::Mining
+                            | MotionAction::Exploding
+                            | MotionAction::OhNo
+                    )
+            });
             let brick_mask = &mut self.brick_mask;
+            let has_bricks = &mut self.has_bricks;
             let width = self.width;
             let update_bricks = |state: ActorState, out: MotionOutcome| {
                 for cue in out.sound_cues.into_iter().flatten() {
@@ -718,9 +589,10 @@ impl Session {
                 }
                 for (x, y) in out.added_pixels.into_iter().flatten() {
                     brick_mask[y as usize * width + x as usize] = 1;
+                    *has_bricks = true;
                 }
             };
-            let mut terrain = TerrainMaskMut::new(self.width, self.height, &mut self.terrain)?;
+            let mut terrain = self.terrain.as_mask_mut();
             if let Some(cells) = &mut self.object_map {
                 let mut map = ObjectMapMut::new(
                     DOS_OBJECT_MAP_WIDTH,
@@ -737,48 +609,79 @@ impl Session {
                     &mut self.traps,
                     update_bricks,
                 )?;
+            } else if self.scheduler.nuke_state().is_nuked
+                || self.actors.iter().any(|a| {
+                    let s = a.state();
+                    s.explosion_timer != 0
+                        || s.particle_timer != 0
+                        || matches!(s.action, MotionAction::OhNo | MotionAction::Exploding)
+                })
+            {
+                let mut empty = vec![128; DOS_OBJECT_MAP_WIDTH * DOS_OBJECT_MAP_HEIGHT];
+                let mut map = ObjectMapMut::new(
+                    DOS_OBJECT_MAP_WIDTH,
+                    DOS_OBJECT_MAP_HEIGHT,
+                    DOS_OBJECT_MAP_ORIGIN,
+                    DOS_OBJECT_MAP_ORIGIN,
+                    &mut empty,
+                )?;
+                step_actors_with_bomber(
+                    &mut self.actors,
+                    &mut terrain,
+                    BomberContext::new(mining, &self.explosion_mask),
+                    &mut map,
+                    update_bricks,
+                )?;
             } else {
                 step_actors_with_jobs(&mut self.actors, &mut terrain, mining, update_bricks)?;
             }
-            for (brick, &solid) in self.brick_mask.iter_mut().zip(&self.terrain) {
-                if solid == 0 {
-                    *brick = 0;
+            if self.has_bricks && (may_erase || !blast_pixels.is_empty()) {
+                for (brick, &solid) in self.brick_mask.iter_mut().zip(self.terrain.as_bytes()) {
+                    if solid == 0 {
+                        *brick = 0;
+                    }
                 }
             }
             if !blast_pixels.is_empty() {
-                let mut visual = self.terrain.clone();
-                let mut bricks = self.brick_mask.clone();
+                let (visual, bricks) = self.visual_blast_buf.get_or_insert_with(|| {
+                    (
+                        vec![0; self.terrain.as_bytes().len()],
+                        vec![0; self.brick_mask.len()],
+                    )
+                });
+                visual.copy_from_slice(self.terrain.as_bytes());
+                bricks.copy_from_slice(&self.brick_mask);
                 for (index, material) in blast_pixels {
                     if visual[index] == 0 {
                         visual[index] = 1;
                         bricks[index] = material;
                     }
                 }
-                self.visual_blast = Some((visual, bricks));
+                self.visual_blast_active = true;
             }
             self.scheduler.update_nuking(&mut self.actors)?;
             advance_traps(&mut self.traps);
-        }
-        if let Some(rules) = self.completion {
-            self.result = rules.evaluate(CompletionProgress {
-                seconds_before_tick,
-                released: self.scheduler.state().released,
-                removed: self
-                    .actors
-                    .iter()
-                    .filter(|a| a.state().removed.is_some())
-                    .count()
-                    .try_into()?,
-                rescued: self.saved().try_into()?,
-                max_lemmings: self.scheduler.nuke_state().max_lemmings,
-                nuked: self.scheduler.nuke_state().is_nuked,
-                particle_timer: self
-                    .actors
-                    .iter()
-                    .map(|a| a.state().particle_timer)
-                    .max()
-                    .unwrap_or(0),
-            })?;
+            if let Some(rules) = self.completion {
+                self.result = rules.evaluate(CompletionProgress {
+                    seconds_before_tick,
+                    released: self.scheduler.state().released,
+                    removed: self
+                        .actors
+                        .iter()
+                        .filter(|a| a.state().removed.is_some())
+                        .count()
+                        .try_into()?,
+                    rescued: self.saved().try_into()?,
+                    max_lemmings: self.scheduler.nuke_state().max_lemmings,
+                    nuked: self.scheduler.nuke_state().is_nuked,
+                    particle_timer: self
+                        .actors
+                        .iter()
+                        .map(|a| a.state().particle_timer)
+                        .max()
+                        .unwrap_or(0),
+                })?;
+            }
         }
         if self.result.is_some() {
             sound::push(
@@ -812,52 +715,6 @@ impl Session {
         }
         Ok(due)
     }
-    pub fn snapshot(&self) -> String {
-        snapshot(&self.scheduler, &self.actors, &self.events)
-    }
-}
-fn snapshot(scheduler: &StartupScheduler, actors: &[Actor], events: &[String]) -> String {
-    let s = scheduler.state();
-    let step = scheduler.step_state();
-    let removed = actors
-        .iter()
-        .filter(|a| a.state().removed.is_some())
-        .count();
-    let mut out = format!(
-        "{{\"control_step\":{},\"iteration\":{},\"paused\":{},\"seconds_remaining\":{},\"clock_frame\":{},\"glitch_pause_iterations\":{},\"release_rate\":{},\"spawn_countdown\":{},\"entrances_open\":{},\"released\":{},\"alive\":{},\"removed\":{},\"actors\":[",
-        step.control_step,
-        step.iteration,
-        step.paused,
-        s.seconds_remaining,
-        s.clock_frame,
-        s.glitch_pause_iterations,
-        s.release_rate,
-        s.spawn_countdown,
-        s.entrances_open,
-        s.released,
-        actors.len() - removed,
-        removed
-    );
-    for (i, actor) in actors.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        let a = actor.state();
-        let removal = a
-            .removed
-            .map_or_else(|| "null".to_owned(), |r| format!("\"{r:?}\""));
-        write!(out, "{{\"id\":{},\"born_iteration\":{},\"x\":{},\"y\":{},\"direction\":{},\"action\":\"{:?}\",\"frame\":{},\"end_of_animation\":{},\"fallen\":{},\"removed\":{removal}}}",
-            a.id, a.born_iteration, a.x, a.y, a.direction.delta(), a.action, a.frame, a.end_of_animation, a.fallen).unwrap();
-    }
-    out.push_str("],\"events\":[");
-    for (i, event) in events.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        write!(out, "\"{event}\"").unwrap();
-    }
-    out.push_str("]}");
-    out
 }
 
 #[cfg(test)]
@@ -1261,7 +1118,9 @@ mod tests {
         assert_eq!(s.actors[0].state().action, MotionAction::Blocking);
         assert_ne!(s.object_map_data(), before);
         let position = s.actors[0].state();
-        s.terrain[position.y as usize * s.width + position.x as usize] = 0;
+        s.terrain
+            .as_mask_mut()
+            .set_pixel(position.x as usize, position.y as usize, false);
         s.queue(InputCommand::Resume).unwrap();
         s.tick().unwrap();
         assert_eq!(s.actors[0].state().action, MotionAction::Walking);
@@ -1342,10 +1201,10 @@ mod tests {
         .unwrap();
         s.actors = vec![digger, builder];
         let index = 40 * 96 + 34;
-        s.terrain[index] = 1;
+        s.terrain.as_mask_mut().set_pixel(34, 40, true);
         assert_eq!(s.brick_mask[index], 0);
         s.tick().unwrap();
-        assert_eq!((s.terrain[index], s.brick_mask[index]), (1, 1));
+        assert_eq!((s.terrain()[index], s.brick_mask[index]), (1, 1));
         s.actors[0] = Actor::from_state(
             ActorState {
                 y: 41,
@@ -1357,7 +1216,7 @@ mod tests {
         )
         .unwrap();
         s.tick().unwrap();
-        assert_eq!((s.terrain[index], s.brick_mask[index]), (0, 0));
+        assert_eq!((s.terrain()[index], s.brick_mask[index]), (0, 0));
     }
     #[test]
     fn paused_miner_assignment_keeps_motion_still_and_replays_inventory_and_excavation() {
@@ -1529,7 +1388,7 @@ mod tests {
         let mut runs = Vec::new();
         for pacing in [Pacing::Dos, Pacing::Reference] {
             let mut s = session();
-            s.terrain[30 * 96..].fill(1);
+            s.terrain.as_mask_mut().fill_rect(0, 30, 96, 130, true);
             s.configure_digger(2, vec![0; 96 * 160]).unwrap();
             s.set_pacing(pacing);
             let mut states = Vec::new();
@@ -1545,11 +1404,11 @@ mod tests {
                             .unwrap();
                     }
                     s.tick().unwrap();
-                    states.push((s.snapshot(), s.digger_snapshot(), s.terrain.clone()));
+                    states.push((s.snapshot(), s.digger_snapshot(), s.terrain().to_vec()));
                 }
             }
             assert_eq!(s.remaining_diggers, 1);
-            assert!(s.terrain.iter().filter(|&&v| v == 1).count() < 96 * 130);
+            assert!(s.terrain().iter().filter(|&&v| v == 1).count() < 96 * 130);
             runs.push(states);
         }
         assert_eq!(runs[0], runs[1]);
@@ -1570,5 +1429,46 @@ mod tests {
             )
             .is_err()
         );
+    }
+    #[test]
+    fn pausing_at_zero_seconds_preserves_final_unpaused_actor_tick() {
+        let mut s = completion_session(0, 1, 1);
+        s.queue(InputCommand::Pause).unwrap();
+        s.tick().unwrap();
+        assert!(s.result().is_none());
+        s.queue(InputCommand::Resume).unwrap();
+        s.tick().unwrap();
+        assert_eq!(s.result().unwrap().reason, EndReason::TimeExpired);
+    }
+    #[test]
+    fn nuke_without_object_map_does_not_brick_session() {
+        let mut s = session();
+        s.terrain.as_mask_mut().fill_rect(0, 40, 96, 120, true);
+        for _ in 0..60 {
+            s.tick().unwrap();
+        }
+        assert!(!s.actors.is_empty());
+        s.queue(InputCommand::Custom(StartupCommand::Nuke)).unwrap();
+        for _ in 0..120 {
+            s.tick().unwrap();
+        }
+        assert!(s.actors.iter().all(|a| a.state().removed.is_some()));
+    }
+    #[test]
+    fn missing_trap_error_leaves_scheduler_and_sound_pending_unchanged() {
+        let mut s = session();
+        let mut cells = vec![128; DOS_OBJECT_MAP_WIDTH * DOS_OBJECT_MAP_HEIGHT];
+        cells[0] = 3; // trap 3 not configured
+        s.configure_blocker(0, cells).unwrap();
+        s.notify_skill_selection();
+        let step_before = s.scheduler.step_state();
+        assert!(s.tick().is_err());
+        assert_eq!(s.scheduler.step_state(), step_before);
+        // Once trap is configured, tick succeeds and delivers the pending cue cleanly.
+        let mut traps = [None; 16];
+        traps[3] = Some(TrapState::new(4, 0).unwrap());
+        s.configure_traps(traps);
+        s.tick().unwrap();
+        assert_eq!(s.sounds().len(), 1);
     }
 }

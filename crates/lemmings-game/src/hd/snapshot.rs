@@ -120,10 +120,7 @@ pub fn snapshot(run: &LevelRun) -> Result<Snapshot<'_>, SnapshotError> {
             return Err(SnapshotError::MaskLength(name));
         }
     }
-    let camera = run
-        .view
-        .camera
-        .clamp(0, width.saturating_sub(320).min(i32::MAX as usize) as i32);
+    let camera = run.view.camera.clamp(0, crate::render::max_camera(width));
     let actors: Vec<_> = session
         .actors
         .iter()
@@ -138,8 +135,13 @@ pub fn snapshot(run: &LevelRun) -> Result<Snapshot<'_>, SnapshotError> {
             }
         })
         .collect();
-    let alive = u32::try_from(actors.iter().filter(|a| a.state.removed.is_none()).count())
-        .map_err(|_| SnapshotError::ActorCount)?;
+    let alive = u32::try_from(
+        actors
+            .iter()
+            .filter(|a| a.state.removed.is_none() || a.state.particle_timer > 0)
+            .count(),
+    )
+    .map_err(|_| SnapshotError::ActorCount)?;
     let rescued = u32::try_from(session.saved()).map_err(|_| SnapshotError::ActorCount)?;
     let config = session.scheduler.config();
     let startup = session.scheduler.state();

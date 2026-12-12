@@ -26,10 +26,34 @@ pub enum PcmError {
 }
 impl fmt::Display for PcmError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "invalid AdLib PCM request: {self:?}")
+        match self {
+            Self::SampleRate(rate) => write!(f, "unsupported PCM sample rate {rate}"),
+            Self::Rate {
+                numerator,
+                denominator,
+            } => write!(f, "invalid AdLib call rate {numerator}/{denominator}"),
+            Self::Frames { requested } => {
+                write!(
+                    f,
+                    "requested {requested} PCM frames exceeds {MAX_PCM_FRAMES}"
+                )
+            }
+            Self::Scratch { required } => {
+                write!(f, "AdLib scratch buffer too small; need {required} writes")
+            }
+            Self::Stream(error) => write!(f, "AdLib stream error: {error}"),
+            Self::FrameOverflow => f.write_str("PCM frame counter overflow"),
+        }
     }
 }
-impl core::error::Error for PcmError {}
+impl core::error::Error for PcmError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Stream(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 impl From<AdlibStreamError> for PcmError {
     fn from(error: AdlibStreamError) -> Self {
         Self::Stream(error)
@@ -123,6 +147,126 @@ pub struct PcmContinuation {
     channel_roles: [u8; 9],
     mix: [u8; 2],
 }
+impl PcmContinuation {
+    pub const fn position(&self) -> PcmPosition {
+        self.position
+    }
+    pub fn set_mix(&mut self, music: u8, effects: u8) {
+        self.mix = [music.min(100), effects.min(100)];
+        update_channel_mix(
+            self.driver.state_ref(),
+            &mut self.channel_roles,
+            self.mix,
+            &mut self.chip,
+        );
+    }
+    pub fn apply(&mut self, image: AdlibImage<'_>, command: AdlibCommand) -> Result<(), PcmError> {
+        let mut driver = AdlibPlayer::resume(image, self.driver);
+        match command {
+            AdlibCommand::Music(index) => driver.request_music(usize::from(index))?,
+            AdlibCommand::Effect(index) => driver.request_effect(usize::from(index))?,
+            AdlibCommand::Stop => driver.request_stop(),
+        }
+        self.driver = driver.into_continuation();
+        Ok(())
+    }
+    pub fn render(
+        &mut self,
+        image: AdlibImage<'_>,
+        pcm: &mut [i16],
+        scratch: &mut [AdlibWrite],
+        command_budget: usize,
+    ) -> Result<(), PcmError> {
+        let mut driver = AdlibPlayer::resume(image, self.driver);
+        render_inner(
+            &mut driver,
+            &mut self.chip,
+            self.sample_rate,
+            self.call_rate,
+            &mut self.position,
+            &mut self.channel_roles,
+            self.mix,
+            pcm,
+            scratch,
+            command_budget,
+        )?;
+        self.driver = driver.into_continuation();
+        Ok(())
+    }
+}
+fn update_channel_mix(
+    state: &AdlibState,
+    channel_roles: &mut [u8; 9],
+    mix: [u8; 2],
+    chip: &mut Opl2,
+) {
+    let mut gains = [100; 9];
+    for (i, gain) in gains.iter_mut().enumerate() {
+        let role = state.channels[i][16];
+        if role != 0 {
+            channel_roles[i] = role;
+        }
+        *gain = mix[usize::from(channel_roles[i] == 2)];
+    }
+    chip.set_channel_gains(gains);
+}
+#[allow(clippy::too_many_arguments)]
+fn render_inner(
+    driver: &mut AdlibPlayer<'_>,
+    chip: &mut Opl2,
+    sample_rate: u32,
+    call_rate: AudioRate,
+    position: &mut PcmPosition,
+    channel_roles: &mut [u8; 9],
+    mix: [u8; 2],
+    pcm: &mut [i16],
+    scratch: &mut [AdlibWrite],
+    command_budget: usize,
+) -> Result<(), PcmError> {
+    if pcm.len() > MAX_PCM_FRAMES {
+        return Err(PcmError::Frames {
+            requested: pcm.len(),
+        });
+    }
+    let end = position
+        .frames
+        .checked_add(pcm.len() as u64)
+        .ok_or(PcmError::FrameOverflow)?;
+    let mut preflight = *driver;
+    let mut phase = position.interval_remainder;
+    let mut remaining = position.remaining_frames as usize;
+    let mut requested = pcm.len();
+    while requested > remaining {
+        requested -= remaining;
+        let count = preflight.advance_silent(command_budget)?;
+        if count > scratch.len() {
+            return Err(PcmError::Scratch { required: count });
+        }
+        remaining = call_rate.interval(sample_rate, &mut phase) as usize;
+    }
+    let mut cursor = 0;
+    while cursor < pcm.len() {
+        if position.remaining_frames == 0 {
+            // Preflight ran this same immutable VM image/control sequence.
+            // No external callbacks or mutable asset aliases can change it.
+            let count = driver
+                .step_prevalidated(scratch, command_budget)
+                .expect("preflight validated immutable ADLIB calls");
+            update_channel_mix(driver.state_ref(), channel_roles, mix, chip);
+            for write in &scratch[..count] {
+                chip.write_reg(write.register, write.value);
+            }
+            position.remaining_frames =
+                call_rate.interval(sample_rate, &mut position.interval_remainder);
+        }
+        let span = (pcm.len() - cursor).min(position.remaining_frames as usize);
+        chip.render_mono_into(&mut pcm[cursor..cursor + span]);
+        cursor += span;
+        position.remaining_frames -= span as u32;
+    }
+    position.frames = end;
+    Ok(())
+}
 impl<'a> AdlibPcm<'a> {
     pub fn into_continuation(self) -> PcmContinuation {
         PcmContinuation {
@@ -175,16 +319,12 @@ impl<'a> AdlibPcm<'a> {
         self.update_mix();
     }
     fn update_mix(&mut self) {
-        let state = self.driver.state();
-        let mut gains = [100; 9];
-        for (i, gain) in gains.iter_mut().enumerate() {
-            let role = state.channels[i][16];
-            if role != 0 {
-                self.channel_roles[i] = role;
-            }
-            *gain = self.mix[usize::from(self.channel_roles[i] == 2)];
-        }
-        self.chip.set_channel_gains(gains);
+        update_channel_mix(
+            self.driver.state_ref(),
+            &mut self.channel_roles,
+            self.mix,
+            &mut self.chip,
+        );
     }
     pub const fn position(&self) -> PcmPosition {
         self.position
@@ -228,6 +368,7 @@ impl<'a> AdlibPcm<'a> {
     pub fn reset_music(&mut self, index: usize) -> Result<(), PcmError> {
         self.image.music(index).map_err(AdlibStreamError::from)?;
         let mut next = Self::new(self.image, self.sample_rate, self.call_rate)?;
+        next.set_mix(self.mix[0], self.mix[1]);
         next.request_music(index)?;
         *self = next;
         Ok(())
@@ -242,51 +383,21 @@ impl<'a> AdlibPcm<'a> {
         scratch: &mut [AdlibWrite],
         command_budget: usize,
     ) -> Result<(), PcmError> {
-        if pcm.len() > MAX_PCM_FRAMES {
-            return Err(PcmError::Frames {
-                requested: pcm.len(),
-            });
-        }
-        let end = self
-            .position
-            .frames
-            .checked_add(pcm.len() as u64)
-            .ok_or(PcmError::FrameOverflow)?;
-        let mut driver = self.driver;
-        let mut phase = self.position.interval_remainder;
-        let mut remaining = self.position.remaining_frames as usize;
-        let mut requested = pcm.len();
-        while requested > remaining {
-            requested -= remaining;
-            let count = driver.advance_silent(command_budget)?;
-            if count > scratch.len() {
-                return Err(PcmError::Scratch { required: count });
-            }
-            remaining = self.call_rate.interval(self.sample_rate, &mut phase) as usize;
-        }
-        for sample in pcm {
-            if self.position.remaining_frames == 0 {
-                // Preflight ran this same immutable VM image/control sequence.
-                // No external callbacks or mutable asset aliases can change it.
-                let count = self
-                    .driver
-                    .step(scratch, command_budget)
-                    .expect("preflight validated immutable ADLIB calls");
-                self.update_mix();
-                for write in &scratch[..count] {
-                    self.chip.write_reg(write.register, write.value);
-                }
-                self.position.remaining_frames = self
-                    .call_rate
-                    .interval(self.sample_rate, &mut self.position.interval_remainder);
-            }
-            *sample = mono_i16(self.chip.render_frame().0);
-            self.position.remaining_frames -= 1;
-        }
-        self.position.frames = end;
-        Ok(())
+        render_inner(
+            &mut self.driver,
+            &mut self.chip,
+            self.sample_rate,
+            self.call_rate,
+            &mut self.position,
+            &mut self.channel_roles,
+            self.mix,
+            pcm,
+            scratch,
+            command_budget,
+        )
     }
 }
+#[cfg(test)]
 fn mono_i16(sample: i32) -> i16 {
     sample.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16
 }

@@ -91,8 +91,8 @@
     },
     {
       "path": "apps/desktop/src/audio.rs",
-      "bytes": 18816,
-      "sha256": "90ab3c8816bc7251ebf91a1e247caddf5a9e4c0583d8d1a89173cd28e2db1b1d"
+      "bytes": 13913,
+      "sha256": "ce9eb542f5658685a7cd61aa96198f3d96bf8f4f0977afcdc3caa8d20abe3936"
     },
     {
       "path": "apps/desktop/src/frame_clock.rs",
@@ -101,8 +101,8 @@
     },
     {
       "path": "apps/desktop/src/input.rs",
-      "bytes": 40764,
-      "sha256": "ba65fb78ee0e32f3e2099766a6866799f77f13adbc79a826db913172132f3c52"
+      "bytes": 33315,
+      "sha256": "94cd388354c7527e9c574d98b90920b0c96b037db36a6f4f5ac2eea4734240a5"
     },
     {
       "path": "apps/desktop/src/lifecycle.rs",
@@ -111,8 +111,8 @@
     },
     {
       "path": "apps/desktop/src/main.rs",
-      "bytes": 74147,
-      "sha256": "93e8afebefb62a3dac5c93a325b79cf92c6cc771a5152a02304da21ec95d91ac"
+      "bytes": 37178,
+      "sha256": "1c5a56afb5495b67f3932e29a6d61df63b6f1d61993aedcf1e8a13070d8fafa9"
     },
     {
       "path": "apps/desktop/src/pacing.rs",
@@ -191,13 +191,13 @@
     },
     {
       "path": "apps/web/src/input.rs",
-      "bytes": 8049,
-      "sha256": "81606e44e1c269729f142bb321b2630ea4f69ac01fc2eeac35dac546f8de34cb"
+      "bytes": 4203,
+      "sha256": "c812a2e6d331032e81ac373f4e84688e73cdbaa6c519c2a1bb46457c5d6837d4"
     },
     {
       "path": "apps/web/src/lib.rs",
-      "bytes": 19754,
-      "sha256": "f2b9246bb3abcbdccd52ff05c5cfea9d3c3f4016ac49b2b337f3dba8db6e3b1f"
+      "bytes": 19019,
+      "sha256": "e43db582da28c7cc180a25cc4a7ebe665a3c837dce8b8bec3b7ce1368c0abad6"
     },
     {
       "path": "apps/web/tests/audio_output.rs",
@@ -231,8 +231,8 @@
     },
     {
       "path": "apps/web/www/app.js",
-      "bytes": 18905,
-      "sha256": "61224cc7c371d601e82bd64c920b6275d4213fd7e88c0da3fafcd5d463a3f50b"
+      "bytes": 19246,
+      "sha256": "fbe2a696c3e36005634913052d95416d95b5870c559303a8aad15f7a0a5d3f7d"
     },
     {
       "path": "apps/web/www/audio-license.html",
@@ -241,23 +241,23 @@
     },
     {
       "path": "apps/web/www/audio.js",
-      "bytes": 6893,
-      "sha256": "49238d57ca15e4458112eafd90057f1ebac0f31079daf6b8a7cd5f162108d0db"
+      "bytes": 7049,
+      "sha256": "a602d8ffaf3af11b329d2e19aa0a1e756d331f36c8f1b354013de08a846a4eef"
     },
     {
       "path": "apps/web/www/bundled.js",
-      "bytes": 2660,
-      "sha256": "b1bcccb7a2bd5dfe7d7f88c7ccbbd7cb0482ddc94f7b6a2394af6b84a96c547e"
+      "bytes": 2989,
+      "sha256": "7b57c5703bc05c481b796bb32a7ed070e075838c6401b2d6e92afe8b75b09d07"
     },
     {
       "path": "apps/web/www/controls.js",
-      "bytes": 4793,
-      "sha256": "4cc84e9fc1feb7c35e267888f9c9dd840b68ec6e2a3736977dc42a6903bdad2c"
+      "bytes": 4923,
+      "sha256": "bd1c4e5b5e1efc7efddaa3bb5ce32fb67c5ce0a8570c47b6cca738b364db6259"
     },
     {
       "path": "apps/web/www/host.js",
-      "bytes": 2308,
-      "sha256": "e0b1430ff18410ea21a0283beceb6328652bcc5fa1991f9dfb608227e7a254e6"
+      "bytes": 2502,
+      "sha256": "80f63abf45a5b74838a8adb9fe798c964e66ee4b13692e81c95d911632478668"
     },
     {
       "path": "apps/web/www/index.html",
@@ -321,13 +321,13 @@
     },
     {
       "path": "crates/lemmings-audio/src/lib.rs",
-      "bytes": 11693,
-      "sha256": "909fa326ba0e72520dafb7b4c83284ee6be369a597c4fd743b6a94d029008bb2"
+      "bytes": 14947,
+      "sha256": "be7e907af32f3b74a0075cdc859a177444908e151bf4ad601f0a371ea15a6233"
     },
     {
       "path": "crates/lemmings-audio/tests/pcm.rs",
-      "bytes": 9684,
-      "sha256": "66a0ee92fa933bb691ce2fa72871a6a7b9877fc5072e95cc07fa489c028a84d9"
+      "bytes": 10125,
+      "sha256": "6a5b4df9d0778197d34b8355fb077b5304626bad92d4e23ba7c65b0825324212"
     },
     {
       "path": "crates/lemmings-core/Cargo.toml",
@@ -356,13 +356,13 @@
     },
     {
       "path": "crates/lemmings-core/src/lib.rs",
-      "bytes": 1982,
-      "sha256": "2ea8f42f3ff533af0b8f42caa1456e2c90bf7f466970b57e3adb12c173748b0e"
+      "bytes": 2068,
+      "sha256": "c86e23de71a4b03325fc0a92980c325c1a190f0dfad049340e011e30b6a305df"
     },
     {
       "path": "crates/lemmings-core/src/simulation.rs",
-      "bytes": 1519,
-      "sha256": "be0a7e5898dca0c79657682bb455696a194f25d33ce18db8b5840c3786c4f65a"
+      "bytes": 1580,
+      "sha256": "3fbe782dcbabee127b39b57effe6648cd43a153618f5913925481bf477b41593"
     },
     {
       "path": "crates/lemmings-core/src/simulation/clock.rs",
@@ -376,18 +376,18 @@
     },
     {
       "path": "crates/lemmings-core/src/simulation/input.rs",
-      "bytes": 5561,
-      "sha256": "29bd3e760a35d04ee0f22170b828761b8a38a2a9c25d372c2f1ab91dc3537aa9"
+      "bytes": 5726,
+      "sha256": "409c7b6c035048fc10bcdc89260a9bbd2cd150b027013c4ada442f91869415f0"
     },
     {
       "path": "crates/lemmings-core/src/simulation/motion.rs",
-      "bytes": 29210,
-      "sha256": "468b04cc0c4bbd131dc73c786bfc52c7e99c076fa5d1201f85371a99575bf642"
+      "bytes": 29227,
+      "sha256": "efbb8c5fd61e6cefb2e5323bd871e9b57a282a57d26be3aeeb7da8abe9396d0b"
     },
     {
       "path": "crates/lemmings-core/src/simulation/motion/basher.rs",
-      "bytes": 10383,
-      "sha256": "5d37688f8a2203aa846f68fefa328f34e85b309fd2762a4ae73cd3670716b81a"
+      "bytes": 10597,
+      "sha256": "49c7536785f3f05ba4671077f60de7bcc4bc1d0537244bc4587ad4d36493a228"
     },
     {
       "path": "crates/lemmings-core/src/simulation/motion/blocker.rs",
@@ -396,8 +396,8 @@
     },
     {
       "path": "crates/lemmings-core/src/simulation/motion/bomber.rs",
-      "bytes": 7875,
-      "sha256": "8347dd021673142d05927e286bb0e9797a346135690a938e5b0231aae61738a7"
+      "bytes": 7907,
+      "sha256": "beb6d11c443dd2608c31dab72f6b26f7cb93c4421c605bd8ae0f9aa66f6d5907"
     },
     {
       "path": "crates/lemmings-core/src/simulation/motion/builder.rs",
@@ -411,8 +411,8 @@
     },
     {
       "path": "crates/lemmings-core/src/simulation/motion/digger.rs",
-      "bytes": 5988,
-      "sha256": "866806bef4baf6bf7e0b7e578c19515dc4892728505da56def047d3e0ceecc90"
+      "bytes": 6028,
+      "sha256": "1e776415ff6184a4c84f0004b1e369c6e3cb82d648eb0b9c648099d131e4aa8f"
     },
     {
       "path": "crates/lemmings-core/src/simulation/motion/floater.rs",
@@ -431,8 +431,8 @@
     },
     {
       "path": "crates/lemmings-core/src/simulation/motion/miner.rs",
-      "bytes": 6801,
-      "sha256": "0717b89d6a56904ce28ad0b96f74587b0472318105a0b5cb54c4a71358218550"
+      "bytes": 6881,
+      "sha256": "e795c101c3c8db3a2406c64021e46084ebf8e2eb3d0760dddd830a2f137aafd0"
     },
     {
       "path": "crates/lemmings-core/src/simulation/motion/tests.rs",
@@ -446,13 +446,13 @@
     },
     {
       "path": "crates/lemmings-core/src/simulation/objects.rs",
-      "bytes": 4442,
-      "sha256": "347b660e54753a701480b0cc3c0390a2bdad46ca7d8b73ef3a8540e3b334e2f1"
+      "bytes": 4559,
+      "sha256": "516f614fee9bd023a8c77f61820b5643a619048a8e182b339b84d7821e7f1bec"
     },
     {
       "path": "crates/lemmings-core/src/simulation/selection.rs",
-      "bytes": 10999,
-      "sha256": "0ba07e048e90d584e97183265b710bf065fb7ac8680055bd4625b5c5b8201e31"
+      "bytes": 10816,
+      "sha256": "e3fb3f0d0fa52ee4131ace184d7ec3a831eb9ae55f039396a974685035cb9359"
     },
     {
       "path": "crates/lemmings-core/src/simulation/startup.rs",
@@ -476,8 +476,8 @@
     },
     {
       "path": "crates/lemmings-core/src/terrain.rs",
-      "bytes": 27264,
-      "sha256": "c5deac5341a5679dc322ba70e6ed8df5f51249709746ea5d6b8e52a485f529d1"
+      "bytes": 28562,
+      "sha256": "16e393247efd59e91780f69523e0962d9aa96f0789e28674d3edd4ba710a987b"
     },
     {
       "path": "crates/lemmings-core/src/terrain/bulk.rs",
@@ -571,28 +571,28 @@
     },
     {
       "path": "crates/lemmings-game/src/assets.rs",
-      "bytes": 37269,
-      "sha256": "841469416812171944bc2c22040c55756e1c2d8312722047ea5d0b2d9c2b5235"
+      "bytes": 39956,
+      "sha256": "8627eba381406907ad406ce94e772d8a94af0f6af83d2249066eb67041cce7a0"
     },
     {
       "path": "crates/lemmings-game/src/audio.rs",
-      "bytes": 9149,
-      "sha256": "b2baa2367e1c891a756c8d8670ba83bba5f8e95114c6a175e78bcece3e291d21"
+      "bytes": 8984,
+      "sha256": "27ecfd24fc655fa0b39903cef6b413999a2c548489f0da66f182a775bb3bafb8"
     },
     {
       "path": "crates/lemmings-game/src/diagnostics.rs",
-      "bytes": 2557,
-      "sha256": "f9994ad20de9121464ee54650229e717d7a29e3f78a7e8b646e8171fa834e2d9"
+      "bytes": 3691,
+      "sha256": "8de080ba807f52ab06cbd2b1aed37a24b319b46172ec64ee3800d6d7fc234401"
     },
     {
       "path": "crates/lemmings-game/src/hd/assets.rs",
-      "bytes": 14989,
-      "sha256": "1ac41cc9094d406ab1c91708d15d286d89d5009cdb4e07c6ce6429adc425da5c"
+      "bytes": 15563,
+      "sha256": "c7d79984fb042d6cec757145f9c309cd89206b939a904823dc745d6de192363b"
     },
     {
       "path": "crates/lemmings-game/src/hd/layout.rs",
-      "bytes": 6920,
-      "sha256": "a97f8740a7ad20fc9395d51246384a4898870aa9ff2b8e7700f64ccc5794d0f1"
+      "bytes": 6914,
+      "sha256": "2a279b0599cbedb3286a6cc84b7a5b30e39f84713ac5adacdca226c3f278afc6"
     },
     {
       "path": "crates/lemmings-game/src/hd/mod.rs",
@@ -601,23 +601,23 @@
     },
     {
       "path": "crates/lemmings-game/src/hd/snapshot.rs",
-      "bytes": 6778,
-      "sha256": "89388fefd37d97da004fac93c4c5af6376e5f7538603b62d3264df8667b2f3d2"
+      "bytes": 6808,
+      "sha256": "0df269cf7e90363c50b929a92671a1cc8625e38037c6cab1d98fd5aeb29bef2a"
     },
     {
       "path": "crates/lemmings-game/src/lib.rs",
-      "bytes": 755,
-      "sha256": "a81bc55fd474e5411cb4ea17d517d8ac111650b4fb3b50946636402dbfa0eabd"
+      "bytes": 786,
+      "sha256": "fcabf73d5ffdee33e8575fa22e44a9309e9b97fb8c62eaf006d8e7dae24ca3ef"
     },
     {
       "path": "crates/lemmings-game/src/lifecycle.rs",
-      "bytes": 19164,
-      "sha256": "06c65bb7024f09829ead38613802fb9473a250d5a8b203c556204d5d27afaf4c"
+      "bytes": 20135,
+      "sha256": "a2ca50d801b0b5db6a4ef02b84c2b8ba3f319f73a2df0f2b1ba337fda8965a5e"
     },
     {
       "path": "crates/lemmings-game/src/panel.rs",
-      "bytes": 18087,
-      "sha256": "e3abad76ad8c50c0da526878c334e1fc971e2eb0ec6ead399cdbac21c125ea84"
+      "bytes": 18064,
+      "sha256": "1f76d0798e3beea3888476538624a230d2dd694f1e5f0c62cdad42a8c8f32b02"
     },
     {
       "path": "crates/lemmings-game/src/pointer.rs",
@@ -626,13 +626,13 @@
     },
     {
       "path": "crates/lemmings-game/src/render.rs",
-      "bytes": 25174,
-      "sha256": "d205e764b00820b136e4cfb845e0f3c8edc68364cf412c58b661900a402e1721"
+      "bytes": 25583,
+      "sha256": "7ff669330a3fcf2ca7bb7b0db2f55dfbcd484edec1748672d2875b7a12171b92"
     },
     {
       "path": "crates/lemmings-game/src/sound.rs",
-      "bytes": 10464,
-      "sha256": "1ed5ac0b1a9d191f84b283d8d27fac5c731fe6a41fc2548ca04fd8ac79a38b01"
+      "bytes": 10380,
+      "sha256": "8e65a8cae12f8d3f2fb4edb794d947e7581be88f13805972ef22d11dfb2b0f07"
     },
     {
       "path": "crates/lemmings-game/tests/audio_output.rs",
@@ -671,13 +671,13 @@
     },
     {
       "path": "crates/lemmings-opl/src/core.rs",
-      "bytes": 55855,
-      "sha256": "c19333123ddc0cdd1b239bee62637ce23f0b4262150aa261c79c88fb283b4394"
+      "bytes": 57475,
+      "sha256": "c9ea0fe26637ba65933eb6caa9286cee9834c1a319c5e4987a3d3922e56e30fb"
     },
     {
       "path": "crates/lemmings-opl/src/lib.rs",
-      "bytes": 5486,
-      "sha256": "a1059b12b02851819a700a530468c208c1639a1d30814debd270451d698376e1"
+      "bytes": 6636,
+      "sha256": "f107aed2bda6aa481e3e18b965528949c8f77008e12f097e8e6299222c99fd44"
     },
     {
       "path": "crates/lemmings-resources/Cargo.toml",
@@ -756,13 +756,13 @@
     },
     {
       "path": "crates/lemmings-resources/src/adlib.rs",
-      "bytes": 6843,
-      "sha256": "6f64002a9cf3f8c2339a347da68676ef4407d2faa931aeb0c6a1966660ff68a4"
+      "bytes": 8249,
+      "sha256": "ee482ca391492eff62b0cd75da8b4660ef06905f0f8a7f418ecfba2589708e37"
     },
     {
       "path": "crates/lemmings-resources/src/adlib_stream.rs",
-      "bytes": 19266,
-      "sha256": "7e4edbfe6353163abd40379ed5c72965a46b7640eb8afba279da025514062e19"
+      "bytes": 21253,
+      "sha256": "fa37fa14ab59d69fe4b21ccb57c018064731674cd0fb83bd38f25badadf7baf0"
     },
     {
       "path": "crates/lemmings-resources/src/catalog.rs",
@@ -786,8 +786,8 @@
     },
     {
       "path": "crates/lemmings-resources/src/level.rs",
-      "bytes": 28391,
-      "sha256": "7c4d5b6c02c5442dc0fa30706bc8956c11b3384e01b6e93646d55d76ce7f4331"
+      "bytes": 28428,
+      "sha256": "ce75f28f8cd1059fa6b487f54735f4e653c247003dee9aedc472cb7937db866a"
     },
     {
       "path": "crates/lemmings-resources/src/lib.rs",
@@ -801,8 +801,8 @@
     },
     {
       "path": "crates/lemmings-resources/src/objects.rs",
-      "bytes": 29931,
-      "sha256": "2fcbfc27434943f0a3c25e18758dbfcd9b6212c935ad76f1d1e00b39280893fd"
+      "bytes": 30014,
+      "sha256": "56aaacef0514a4cc1f4e552b1914bd839c870a0b15713fe207572a9ab6438a8c"
     },
     {
       "path": "crates/lemmings-resources/src/odd.rs",
@@ -831,18 +831,18 @@
     },
     {
       "path": "crates/lemmings-resources/src/terrain.rs",
-      "bytes": 29099,
-      "sha256": "e2a086dc3df9f4c3d1486ba8a9fe1c6e7504a0f15206b896c3604316efa0c4ff"
+      "bytes": 29278,
+      "sha256": "caa809f892589c7b2778ddb47fbf11dc0d96c72324fa2fd80f947c8be1f6d3bc"
     },
     {
       "path": "crates/lemmings-resources/src/ui.rs",
-      "bytes": 38527,
-      "sha256": "2ea7041f0388f7f60216a892d48f42f2dea3b03b5790715dbfb01b5f10b39e8d"
+      "bytes": 38676,
+      "sha256": "767571868e818212b1d5b5396a567e29c809b0c74b3ae0e5e76d29afa602688b"
     },
     {
       "path": "crates/lemmings-resources/src/vgagr.rs",
-      "bytes": 33687,
-      "sha256": "f973cbfd6e1d6ce87b3430b2c8a6053d1a209b773859afb3095a2fd0cc1dbdf0"
+      "bytes": 35201,
+      "sha256": "5951fcfa5a13181819e056e0ea8cba9ab5a36d34c42463348572bc7d237d4657"
     },
     {
       "path": "crates/lemmings-resources/src/vgaspec.rs",
@@ -881,13 +881,13 @@
     },
     {
       "path": "crates/lemmings-session/src/pacing.rs",
-      "bytes": 3750,
-      "sha256": "476b1fd985ab59a3299e800bbb7d823184ecd6d56f1efcbd82ca659f344745ac"
+      "bytes": 3779,
+      "sha256": "756910071a987299d8b5528577a6248a05b77da189c856e7d414af45a9894939"
     },
     {
       "path": "crates/lemmings-session/src/session.rs",
-      "bytes": 59491,
-      "sha256": "9754abb105d2959d69b701d466bd7371ed0ec9fd1b3932d967ab9c92be9b5f66"
+      "bytes": 56919,
+      "sha256": "82227491ef7e7c99b533b06510e1104b5d5f3e653b95cb3b97194caa5e8b44c6"
     },
     {
       "path": "crates/lemmings-session/src/sound.rs",
@@ -2171,8 +2171,8 @@
     },
     {
       "path": "tools/web/bundled_check.js",
-      "bytes": 2160,
-      "sha256": "de5d23c7cfa2d9d9ee481852e6d20b677ced5cef4b2d4c24facefd49bf7d5af1"
+      "bytes": 2399,
+      "sha256": "c47fbb321aca48fa63a6322e489fb8adfea8a461d5f659639dabae134b0ff33a"
     },
     {
       "path": "tools/web/check.html",
@@ -2321,8 +2321,8 @@
     },
     {
       "path": "crates/lemmings-game/src/hd/scene.rs",
-      "bytes": 88776,
-      "sha256": "06bfe9c459196331866cdd92967d5ec207bf5ea16f9b26e11d1a52656e4e6ead"
+      "bytes": 65137,
+      "sha256": "0cf2b56397b14187cda8a86d64850ec1c6491d29363659694a3d74077a6bf8de"
     },
     {
       "path": "crates/lemmings-game/tests/hd_scene.rs",
@@ -2331,8 +2331,8 @@
     },
     {
       "path": "apps/desktop/src/hd.rs",
-      "bytes": 5987,
-      "sha256": "2a20d9170fc572a80df4a7247486d2f4fd40e7dbb410e89a7bf8d3a5974729fc"
+      "bytes": 6455,
+      "sha256": "33f3ac456556efdda2bffba2137bacfae0f4c330115a73a743800f438144db59"
     },
     {
       "path": "apps/web/tests/hd.rs",
@@ -2341,8 +2341,8 @@
     },
     {
       "path": "apps/web/www/hd.js",
-      "bytes": 2057,
-      "sha256": "cde13d93f33759e5bab97efce6f0bb01e2048196696e36cfa5f27a3598c4be8f"
+      "bytes": 2315,
+      "sha256": "023493dac4735e6e0fcaa509e0051a69a83851f56d2836877ff042cb5930685d"
     },
     {
       "path": "tools/web/hd_check.js",
@@ -3176,8 +3176,8 @@
     },
     {
       "path": "crates/lemmings-game/src/hd/font.rs",
-      "bytes": 2981,
-      "sha256": "5f511af5547be285a802edcf9beb076a7bd8763028949fae53347ff7a68df394"
+      "bytes": 3059,
+      "sha256": "5fbfa5c55a3a9be1d4169bdedce2cd78ed4ff4b513d1f462c3b8a1f4a63b33da"
     },
     {
       "path": "crates/lemmings-game/src/hd/ui.rs",
@@ -3281,8 +3281,8 @@
     },
     {
       "path": "apps/web/www/progressive-hd.js",
-      "bytes": 9488,
-      "sha256": "f541acce9833cf3191f9b0251f5b76abf5a47cb00d4e9a09ba47df64bd3ff652"
+      "bytes": 9569,
+      "sha256": "991a4304a92fbf740d640ba063ab25b62cdcf30801613e581694be8524a18de8"
     },
     {
       "path": "crates/lemmings-game/src/hd/download.rs",
@@ -3321,13 +3321,13 @@
     },
     {
       "path": "apps/desktop/src/local_music.rs",
-      "bytes": 9421,
-      "sha256": "75f96f01af3cdfc4265793d2281f685a4368430c1cb0854e2098e2473c42e51c"
+      "bytes": 9902,
+      "sha256": "e232c420e65dbfe28e046815cdc904696694f9fd2fa350e46f405b6d1108f369"
     },
     {
       "path": "apps/web/www/local-music.js",
-      "bytes": 5237,
-      "sha256": "f5be169cbaf49c34cf5aa585b5a1291623d93ef809cbeca5e27c94a10b507f8b"
+      "bytes": 5402,
+      "sha256": "6ed36a3a87acb319f3b4911d33bff3fae24c4f357d1e94c1d99ed59d21195909"
     },
     {
       "path": "tools/tests/local-music.cjs",
@@ -3391,8 +3391,8 @@
     },
     {
       "path": "apps/desktop/src/music_dialog.rs",
-      "bytes": 2991,
-      "sha256": "d4b8def50e80d56c357aa2b3211156c5fec6c6d4966ee3625fd23b68c879703b"
+      "bytes": 3034,
+      "sha256": "d94146b8b76caf44312ac23916fe13ccd50faf145e41605a2e63f2528e391880"
     },
     {
       "path": "assets/manifests/app_icon.json",
@@ -3876,8 +3876,8 @@
     },
     {
       "path": "apps/web/www/webgpu.js",
-      "bytes": 9017,
-      "sha256": "b8e1b6a6d6c20cd9f4f16f4c83e3cef849457d05d61502549612020d55d6b3d9"
+      "bytes": 12998,
+      "sha256": "0cf954476d498675b669471b24acad53a649128f2b3e9f75f494ea1ca44d8173"
     }
   ],
   "evidence": [
@@ -4141,8 +4141,8 @@
     },
     {
       "path": "assets/manifests/display_cadence.json",
-      "bytes": 94486,
-      "sha256": "2c86c57bf6906542eb307ef22cc2ee61de17a47fe9117714f48de164b2ccfbf0",
+      "bytes": 95367,
+      "sha256": "f751799c48544e667ac4ecff89ab223b3796f1363bed1926103421082dabc150",
       "id": "g11-06-display-cadence"
     }
   ],
@@ -8948,5 +8948,296 @@
       }
     ],
     "scope": "Maintainer accepted249 development preview and approved the next publication procedure. Workspace/lock versions now0.3.5 under the124 patch policy; scenery implementation is unchanged. Current source-index pins only; preserve prior pins, historical executions/performance verdicts and113 closure."
+  },
+  "code_improvements_362_364": {
+    "issues": [
+      "https://github.com/edwardkim/ohmylemmings/issues/362",
+      "https://github.com/edwardkim/ohmylemmings/issues/363",
+      "https://github.com/edwardkim/ohmylemmings/issues/364"
+    ],
+    "previous_pins": [
+      {
+        "path": "apps/desktop/src/audio.rs",
+        "bytes": 18816,
+        "sha256": "90ab3c8816bc7251ebf91a1e247caddf5a9e4c0583d8d1a89173cd28e2db1b1d"
+      },
+      {
+        "path": "apps/desktop/src/input.rs",
+        "bytes": 40764,
+        "sha256": "ba65fb78ee0e32f3e2099766a6866799f77f13adbc79a826db913172132f3c52"
+      },
+      {
+        "path": "apps/desktop/src/main.rs",
+        "bytes": 74147,
+        "sha256": "93e8afebefb62a3dac5c93a325b79cf92c6cc771a5152a02304da21ec95d91ac"
+      },
+      {
+        "path": "apps/web/src/input.rs",
+        "bytes": 8049,
+        "sha256": "81606e44e1c269729f142bb321b2630ea4f69ac01fc2eeac35dac546f8de34cb"
+      },
+      {
+        "path": "apps/web/src/lib.rs",
+        "bytes": 19754,
+        "sha256": "f2b9246bb3abcbdccd52ff05c5cfea9d3c3f4016ac49b2b337f3dba8db6e3b1f"
+      },
+      {
+        "path": "apps/web/www/app.js",
+        "bytes": 18905,
+        "sha256": "61224cc7c371d601e82bd64c920b6275d4213fd7e88c0da3fafcd5d463a3f50b"
+      },
+      {
+        "path": "apps/web/www/audio.js",
+        "bytes": 6893,
+        "sha256": "49238d57ca15e4458112eafd90057f1ebac0f31079daf6b8a7cd5f162108d0db"
+      },
+      {
+        "path": "apps/web/www/bundled.js",
+        "bytes": 2660,
+        "sha256": "b1bcccb7a2bd5dfe7d7f88c7ccbbd7cb0482ddc94f7b6a2394af6b84a96c547e"
+      },
+      {
+        "path": "apps/web/www/controls.js",
+        "bytes": 4793,
+        "sha256": "4cc84e9fc1feb7c35e267888f9c9dd840b68ec6e2a3736977dc42a6903bdad2c"
+      },
+      {
+        "path": "apps/web/www/host.js",
+        "bytes": 2308,
+        "sha256": "e0b1430ff18410ea21a0283beceb6328652bcc5fa1991f9dfb608227e7a254e6"
+      },
+      {
+        "path": "crates/lemmings-audio/src/lib.rs",
+        "bytes": 11693,
+        "sha256": "909fa326ba0e72520dafb7b4c83284ee6be369a597c4fd743b6a94d029008bb2"
+      },
+      {
+        "path": "crates/lemmings-audio/tests/pcm.rs",
+        "bytes": 9684,
+        "sha256": "66a0ee92fa933bb691ce2fa72871a6a7b9877fc5072e95cc07fa489c028a84d9"
+      },
+      {
+        "path": "crates/lemmings-core/src/lib.rs",
+        "bytes": 1982,
+        "sha256": "2ea8f42f3ff533af0b8f42caa1456e2c90bf7f466970b57e3adb12c173748b0e"
+      },
+      {
+        "path": "crates/lemmings-core/src/simulation.rs",
+        "bytes": 1519,
+        "sha256": "be0a7e5898dca0c79657682bb455696a194f25d33ce18db8b5840c3786c4f65a"
+      },
+      {
+        "path": "crates/lemmings-core/src/simulation/input.rs",
+        "bytes": 5561,
+        "sha256": "29bd3e760a35d04ee0f22170b828761b8a38a2a9c25d372c2f1ab91dc3537aa9"
+      },
+      {
+        "path": "crates/lemmings-core/src/simulation/motion.rs",
+        "bytes": 29210,
+        "sha256": "468b04cc0c4bbd131dc73c786bfc52c7e99c076fa5d1201f85371a99575bf642"
+      },
+      {
+        "path": "crates/lemmings-core/src/simulation/motion/basher.rs",
+        "bytes": 10383,
+        "sha256": "5d37688f8a2203aa846f68fefa328f34e85b309fd2762a4ae73cd3670716b81a"
+      },
+      {
+        "path": "crates/lemmings-core/src/simulation/motion/bomber.rs",
+        "bytes": 7875,
+        "sha256": "8347dd021673142d05927e286bb0e9797a346135690a938e5b0231aae61738a7"
+      },
+      {
+        "path": "crates/lemmings-core/src/simulation/motion/digger.rs",
+        "bytes": 5988,
+        "sha256": "866806bef4baf6bf7e0b7e578c19515dc4892728505da56def047d3e0ceecc90"
+      },
+      {
+        "path": "crates/lemmings-core/src/simulation/motion/miner.rs",
+        "bytes": 6801,
+        "sha256": "0717b89d6a56904ce28ad0b96f74587b0472318105a0b5cb54c4a71358218550"
+      },
+      {
+        "path": "crates/lemmings-core/src/simulation/objects.rs",
+        "bytes": 4442,
+        "sha256": "347b660e54753a701480b0cc3c0390a2bdad46ca7d8b73ef3a8540e3b334e2f1"
+      },
+      {
+        "path": "crates/lemmings-core/src/simulation/selection.rs",
+        "bytes": 10999,
+        "sha256": "0ba07e048e90d584e97183265b710bf065fb7ac8680055bd4625b5c5b8201e31"
+      },
+      {
+        "path": "crates/lemmings-core/src/terrain.rs",
+        "bytes": 27264,
+        "sha256": "c5deac5341a5679dc322ba70e6ed8df5f51249709746ea5d6b8e52a485f529d1"
+      },
+      {
+        "path": "crates/lemmings-game/src/assets.rs",
+        "bytes": 37269,
+        "sha256": "841469416812171944bc2c22040c55756e1c2d8312722047ea5d0b2d9c2b5235"
+      },
+      {
+        "path": "crates/lemmings-game/src/audio.rs",
+        "bytes": 9149,
+        "sha256": "b2baa2367e1c891a756c8d8670ba83bba5f8e95114c6a175e78bcece3e291d21"
+      },
+      {
+        "path": "crates/lemmings-game/src/diagnostics.rs",
+        "bytes": 2557,
+        "sha256": "f9994ad20de9121464ee54650229e717d7a29e3f78a7e8b646e8171fa834e2d9"
+      },
+      {
+        "path": "crates/lemmings-game/src/hd/assets.rs",
+        "bytes": 14989,
+        "sha256": "1ac41cc9094d406ab1c91708d15d286d89d5009cdb4e07c6ce6429adc425da5c"
+      },
+      {
+        "path": "crates/lemmings-game/src/hd/layout.rs",
+        "bytes": 6920,
+        "sha256": "a97f8740a7ad20fc9395d51246384a4898870aa9ff2b8e7700f64ccc5794d0f1"
+      },
+      {
+        "path": "crates/lemmings-game/src/hd/snapshot.rs",
+        "bytes": 6778,
+        "sha256": "89388fefd37d97da004fac93c4c5af6376e5f7538603b62d3264df8667b2f3d2"
+      },
+      {
+        "path": "crates/lemmings-game/src/lib.rs",
+        "bytes": 755,
+        "sha256": "a81bc55fd474e5411cb4ea17d517d8ac111650b4fb3b50946636402dbfa0eabd"
+      },
+      {
+        "path": "crates/lemmings-game/src/lifecycle.rs",
+        "bytes": 19164,
+        "sha256": "06c65bb7024f09829ead38613802fb9473a250d5a8b203c556204d5d27afaf4c"
+      },
+      {
+        "path": "crates/lemmings-game/src/panel.rs",
+        "bytes": 18087,
+        "sha256": "e3abad76ad8c50c0da526878c334e1fc971e2eb0ec6ead399cdbac21c125ea84"
+      },
+      {
+        "path": "crates/lemmings-game/src/render.rs",
+        "bytes": 25174,
+        "sha256": "d205e764b00820b136e4cfb845e0f3c8edc68364cf412c58b661900a402e1721"
+      },
+      {
+        "path": "crates/lemmings-game/src/sound.rs",
+        "bytes": 10464,
+        "sha256": "1ed5ac0b1a9d191f84b283d8d27fac5c731fe6a41fc2548ca04fd8ac79a38b01"
+      },
+      {
+        "path": "crates/lemmings-opl/src/core.rs",
+        "bytes": 55855,
+        "sha256": "c19333123ddc0cdd1b239bee62637ce23f0b4262150aa261c79c88fb283b4394"
+      },
+      {
+        "path": "crates/lemmings-opl/src/lib.rs",
+        "bytes": 5486,
+        "sha256": "a1059b12b02851819a700a530468c208c1639a1d30814debd270451d698376e1"
+      },
+      {
+        "path": "crates/lemmings-resources/src/adlib.rs",
+        "bytes": 6843,
+        "sha256": "6f64002a9cf3f8c2339a347da68676ef4407d2faa931aeb0c6a1966660ff68a4"
+      },
+      {
+        "path": "crates/lemmings-resources/src/adlib_stream.rs",
+        "bytes": 19266,
+        "sha256": "7e4edbfe6353163abd40379ed5c72965a46b7640eb8afba279da025514062e19"
+      },
+      {
+        "path": "crates/lemmings-resources/src/level.rs",
+        "bytes": 28391,
+        "sha256": "7c4d5b6c02c5442dc0fa30706bc8956c11b3384e01b6e93646d55d76ce7f4331"
+      },
+      {
+        "path": "crates/lemmings-resources/src/objects.rs",
+        "bytes": 29931,
+        "sha256": "2fcbfc27434943f0a3c25e18758dbfcd9b6212c935ad76f1d1e00b39280893fd"
+      },
+      {
+        "path": "crates/lemmings-resources/src/terrain.rs",
+        "bytes": 29099,
+        "sha256": "e2a086dc3df9f4c3d1486ba8a9fe1c6e7504a0f15206b896c3604316efa0c4ff"
+      },
+      {
+        "path": "crates/lemmings-resources/src/ui.rs",
+        "bytes": 38527,
+        "sha256": "2ea7041f0388f7f60216a892d48f42f2dea3b03b5790715dbfb01b5f10b39e8d"
+      },
+      {
+        "path": "crates/lemmings-resources/src/vgagr.rs",
+        "bytes": 33687,
+        "sha256": "f973cbfd6e1d6ce87b3430b2c8a6053d1a209b773859afb3095a2fd0cc1dbdf0"
+      },
+      {
+        "path": "crates/lemmings-session/src/pacing.rs",
+        "bytes": 3750,
+        "sha256": "476b1fd985ab59a3299e800bbb7d823184ecd6d56f1efcbd82ca659f344745ac"
+      },
+      {
+        "path": "crates/lemmings-session/src/session.rs",
+        "bytes": 59491,
+        "sha256": "9754abb105d2959d69b701d466bd7371ed0ec9fd1b3932d967ab9c92be9b5f66"
+      },
+      {
+        "path": "tools/web/bundled_check.js",
+        "bytes": 2160,
+        "sha256": "de5d23c7cfa2d9d9ee481852e6d20b677ced5cef4b2d4c24facefd49bf7d5af1"
+      },
+      {
+        "path": "crates/lemmings-game/src/hd/scene.rs",
+        "bytes": 88776,
+        "sha256": "06bfe9c459196331866cdd92967d5ec207bf5ea16f9b26e11d1a52656e4e6ead"
+      },
+      {
+        "path": "apps/desktop/src/hd.rs",
+        "bytes": 5987,
+        "sha256": "2a20d9170fc572a80df4a7247486d2f4fd40e7dbb410e89a7bf8d3a5974729fc"
+      },
+      {
+        "path": "apps/web/www/hd.js",
+        "bytes": 2057,
+        "sha256": "cde13d93f33759e5bab97efce6f0bb01e2048196696e36cfa5f27a3598c4be8f"
+      },
+      {
+        "path": "crates/lemmings-game/src/hd/font.rs",
+        "bytes": 2981,
+        "sha256": "5f511af5547be285a802edcf9beb076a7bd8763028949fae53347ff7a68df394"
+      },
+      {
+        "path": "apps/web/www/progressive-hd.js",
+        "bytes": 9488,
+        "sha256": "f541acce9833cf3191f9b0251f5b76abf5a47cb00d4e9a09ba47df64bd3ff652"
+      },
+      {
+        "path": "apps/desktop/src/local_music.rs",
+        "bytes": 9421,
+        "sha256": "75f96f01af3cdfc4265793d2281f685a4368430c1cb0854e2098e2473c42e51c"
+      },
+      {
+        "path": "apps/web/www/local-music.js",
+        "bytes": 5237,
+        "sha256": "f5be169cbaf49c34cf5aa585b5a1291623d93ef809cbeca5e27c94a10b507f8b"
+      },
+      {
+        "path": "apps/desktop/src/music_dialog.rs",
+        "bytes": 2991,
+        "sha256": "d4b8def50e80d56c357aa2b3211156c5fec6c6d4966ee3625fd23b68c879703b"
+      },
+      {
+        "path": "apps/web/www/webgpu.js",
+        "bytes": 9017,
+        "sha256": "b8e1b6a6d6c20cd9f4f16f4c83e3cef849457d05d61502549612020d55d6b3d9"
+      },
+      {
+        "path": "assets/manifests/display_cadence.json",
+        "bytes": 94486,
+        "sha256": "2c86c57bf6906542eb307ef22cc2ee61de17a47fe9117714f48de164b2ccfbf0",
+        "id": "g11-06-display-cadence"
+      }
+    ],
+    "scope": "Track A correctness fixes (#362), Track B hot-path optimizations (#363), and Track C module decomposition/deduplication (#364). Current source-index pins only; historical 120-level/240-solution executions, performance/NOT READY verdicts, and maintainer closure of #113 are preserved. No renewed all-level DOS or FPS qualification."
   }
 }

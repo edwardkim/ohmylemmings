@@ -323,12 +323,17 @@ impl Default for Chip {
 impl Chip {
     pub(crate) fn new(sample_rate: u32) -> Self {
         let mut chip = Self::default();
-        chip.reset(sample_rate);
+        chip.init_fields(sample_rate);
         chip
     }
 
     pub(crate) fn reset(&mut self, sample_rate: u32) {
         *self = Self::default();
+        self.init_fields(sample_rate);
+    }
+
+    fn init_fields(&mut self, sample_rate: u32) {
+        debug_assert!(sample_rate >= 8000);
 
         for slotnum in 0..36 {
             self.slots[slotnum] = Slot {
@@ -422,19 +427,28 @@ impl Chip {
             buf4[0] = clip_sample(self.mixbuff[0]);
             buf4[2] = clip_sample(self.mixbuff[2]);
 
-            for slot in 18..33 {
-                self.process_slot(slot);
-            }
+            if self.newm != 0 {
+                for slot in 18..33 {
+                    self.process_slot(slot);
+                }
 
-            let mix = self.mix(true);
-            self.mixbuff[1] = mix[0];
-            self.mixbuff[3] = mix[1];
+                let mix = self.mix(true);
+                self.mixbuff[1] = mix[0];
+                self.mixbuff[3] = mix[1];
 
-            for slot in 33..36 {
-                self.process_slot(slot);
+                for slot in 33..36 {
+                    self.process_slot(slot);
+                }
+            } else {
+                // In OPL2 mode (newm == 0) slots 18..35 are never written and
+                // always output 0; right mix uses channels 0..9 identically.
+                let mix = self.mix(true);
+                self.mixbuff[1] = mix[0];
+                self.mixbuff[3] = mix[1];
             }
         } else {
-            for slot in 0..36 {
+            let slot_count = if self.newm != 0 { 36 } else { 18 };
+            for slot in 0..slot_count {
                 self.process_slot(slot);
             }
 
@@ -469,6 +483,26 @@ impl Chip {
                 / self.rateratio) as i16;
         }
         self.samplecnt += 1 << RSM_FRAC;
+    }
+
+    pub(crate) fn generate_mono_resampled_into(&mut self, out: &mut [i16]) {
+        for sample in out {
+            while self.samplecnt >= self.rateratio {
+                self.oldsamples = self.samples;
+                let mut samples = [0; 4];
+                self.generate_4ch(&mut samples);
+                self.samples = samples;
+                self.samplecnt -= self.rateratio;
+            }
+            *sample = if self.samplecnt == 0 {
+                self.oldsamples[0]
+            } else {
+                ((self.oldsamples[0] as i32 * (self.rateratio - self.samplecnt)
+                    + self.samples[0] as i32 * self.samplecnt)
+                    / self.rateratio) as i16
+            };
+            self.samplecnt += 1 << RSM_FRAC;
+        }
     }
 
     pub(crate) fn generate_4ch_stream(
@@ -855,7 +889,12 @@ impl Chip {
     fn mix(&self, right: bool) -> [i32; 2] {
         let mut mix = [0, 0];
         let active_bit = if right { 0x02 } else { 0x01 };
-        for channel in &self.channels {
+        let channels = if self.newm != 0 {
+            &self.channels[..]
+        } else {
+            &self.channels[..9]
+        };
+        for channel in channels {
             if (channel.mix_mask & active_bit) == 0 {
                 continue;
             }
@@ -882,10 +921,14 @@ impl Chip {
             let gain = i32::from(self.channel_gain[channel.ch_num]);
             if gain == 100 {
                 mix[0] += main as i32;
-                mix[1] += masked_accm(accm, rear_mask) as i32;
+                if rear_mask != 0 {
+                    mix[1] += masked_accm(accm, rear_mask) as i32;
+                }
             } else if gain != 0 {
                 mix[0] += main as i32 * gain / 100;
-                mix[1] += masked_accm(accm, rear_mask) as i32 * gain / 100;
+                if rear_mask != 0 {
+                    mix[1] += masked_accm(accm, rear_mask) as i32 * gain / 100;
+                }
             }
         }
         mix

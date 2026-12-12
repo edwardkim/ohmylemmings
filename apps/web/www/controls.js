@@ -63,7 +63,7 @@ export class GameInput {
                     let clicks = 1;
                     if (button === 0) {
                         const old = this.previousClick;
-                        clicks = old && event.timeStamp - old.time <= 500 && Math.abs(point[0]-old.x) <= 4*canvas.width/320 && Math.abs(point[1]-old.y) <= 4*canvas.width/320 ? 2 : 1;
+                        clicks = old && event.timeStamp - old.time <= 500 && Math.abs(point[0]-old.x) <= 4*canvas.width/320 && Math.abs(point[1]-old.y) <= 4*canvas.height/200 ? 2 : 1;
                         this.previousClick = clicks === 2 ? null : { time:event.timeStamp,x:point[0],y:point[1] };
                     }
                     const result=game.pointer('down',point[0],point[1],button,event.buttons,clicks);
@@ -73,12 +73,16 @@ export class GameInput {
             });
         });
         canvas.addEventListener('lostpointercapture', () => {
+            if (!this.buttons) return;
             this.buttons=0;
+            if (!active()) return;
             const game=getGame();
             if (!game) return;
             const [x,y]=this.point || [-1,-1];
-            game.pointer('up',x,y,0,0,0);
-            game.pointer('move',x,y,0,0,0);
+            run(() => {
+                game.pointer('up',x,y,0,0,0);
+                return game.pointer('move',x,y,0,0,0);
+            });
         });
         for (const name of ['blur','pointercancel']) canvas.addEventListener(name, () => this.release());
         canvas.addEventListener('pointerleave', event => { if (!event.buttons) this.release(); });

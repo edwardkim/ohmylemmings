@@ -52,12 +52,12 @@ impl LevelHeader {
         }
     }
 
-    /// Maps DOS selector 1..=4 to VGASPEC0..3; zero means no special image.
+    /// Maps DOS selector 1..=4 to VGASPEC0..3; zero or out-of-range means no special image.
     pub const fn special_graphic_set(&self) -> Option<u8> {
-        if self.special == 0 {
-            None
-        } else {
+        if self.special >= 1 && self.special <= 4 {
             Some((self.special - 1) as u8)
+        } else {
+            None
         }
     }
 }

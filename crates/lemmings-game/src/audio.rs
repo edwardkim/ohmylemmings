@@ -197,10 +197,11 @@ impl AudioOutput {
             self.whoosh = 0;
         }
         let image = AdlibImage::parse(&self.bytes).expect("private validated immutable image");
-        let mut pcm = AdlibPcm::resume(image, self.state.take().expect("owned continuation"));
-        let result = pcm.apply(command).map_err(|e| e.to_string());
-        self.state = Some(pcm.into_continuation());
-        result
+        self.state
+            .as_mut()
+            .expect("owned continuation")
+            .apply(image, command)
+            .map_err(|e| e.to_string())
     }
     pub fn render(&mut self, output: &mut [i16]) -> Result<(), String> {
         if output.len() > MAX_PCM_FRAMES {
@@ -214,14 +215,12 @@ impl AudioOutput {
             return Ok(());
         }
         let image = AdlibImage::parse(&self.bytes).expect("private validated immutable image");
-        let mut pcm = AdlibPcm::resume(image, self.state.take().expect("owned continuation"));
-        pcm.set_mix(self.mix[0], self.mix[1]);
-        let result = pcm
-            .render(output, &mut self.scratch, 4096)
-            .map_err(|e| e.to_string());
-        self.frames = pcm.position().frames;
-        self.state = Some(pcm.into_continuation());
-        result?;
+        let state = self.state.as_mut().expect("owned continuation");
+        state.set_mix(self.mix[0], self.mix[1]);
+        state
+            .render(image, output, &mut self.scratch, 4096)
+            .map_err(|e| e.to_string())?;
+        self.frames = state.position().frames;
         for sample in output {
             if self.whoosh > 0 {
                 self.noise ^= self.noise << 13;

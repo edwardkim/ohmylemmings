@@ -7,8 +7,8 @@
   "evidence": [
     {
       "path": "assets/manifests/compatibility_audit.json",
-      "bytes": 318564,
-      "sha256": "d6d9e190b0d9ac786b39d1b5a698f492abb2548d700c83dc4ecdbc02b411b797",
+      "bytes": 329266,
+      "sha256": "01ef3547fc083e76be45b794efeee14916a08b8caf7bbf4af9ebe246702af7fc",
       "id": "compatibility"
     },
     {
@@ -19,8 +19,8 @@
     },
     {
       "path": "assets/manifests/display_cadence.json",
-      "bytes": 94486,
-      "sha256": "2c86c57bf6906542eb307ef22cc2ee61de17a47fe9117714f48de164b2ccfbf0",
+      "bytes": 95367,
+      "sha256": "f751799c48544e667ac4ecff89ab223b3796f1363bed1926103421082dabc150",
       "id": "display"
     }
   ],
@@ -11384,5 +11384,27 @@
       }
     ],
     "scope": "Maintainer accepted249 development preview and approved the next publication procedure. Workspace/lock versions now0.3.5 under the124 patch policy; scenery implementation is unchanged. Current source-index pins only; preserve prior pins, historical executions/performance verdicts and113 closure."
+  },
+  "code_improvements_362_364": {
+    "issues": [
+      "https://github.com/edwardkim/ohmylemmings/issues/362",
+      "https://github.com/edwardkim/ohmylemmings/issues/363",
+      "https://github.com/edwardkim/ohmylemmings/issues/364"
+    ],
+    "previous_pins": [
+      {
+        "path": "assets/manifests/compatibility_audit.json",
+        "bytes": 318564,
+        "sha256": "d6d9e190b0d9ac786b39d1b5a698f492abb2548d700c83dc4ecdbc02b411b797",
+        "id": "compatibility"
+      },
+      {
+        "path": "assets/manifests/display_cadence.json",
+        "bytes": 94486,
+        "sha256": "2c86c57bf6906542eb307ef22cc2ee61de17a47fe9117714f48de164b2ccfbf0",
+        "id": "display"
+      }
+    ],
+    "scope": "Refresh compatibility_audit.json and display_cadence.json source-index pins after #362/#363/#364 correctness, performance, and refactoring updates. Historical executions, performance/NOT READY verdicts, and maintainer closure of #113 remain unchanged; no renewed all-level or performance qualification."
   }
 }

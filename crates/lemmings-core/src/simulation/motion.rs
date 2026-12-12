@@ -91,7 +91,7 @@ impl MotionAction {
             Self::Walking | Self::Falling | Self::Climbing | Self::Floating
         )
     }
-    fn foot_y(self) -> i32 {
+    pub(super) const fn foot_y(self) -> i32 {
         match self {
             Self::Building | Self::Mining | Self::Exiting => 13,
             Self::Digging | Self::Climbing | Self::Hoisting => 12,

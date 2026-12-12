@@ -91,17 +91,18 @@ pub struct LevelTerrain<'a> {
     palette: [Rgb6; 8],
 }
 impl<'a> LevelTerrain<'a> {
-    /// Rebind indexed terrain after gameplay edits, preserving this palette.
-    /// Reject wrong canvas length, colors outside 0..7 or noncanonical empty cells.
-    pub fn with_pixels(self, pixels: &'a [IndexedPixel]) -> Option<Self> {
+    /// Construct a validated terrain view from already-composed pixels and palette.
+    pub fn from_parts(pixels: &'a [IndexedPixel], palette: [Rgb6; 8]) -> Option<Self> {
         (pixels.len() == LEVEL_TERRAIN_PIXEL_COUNT
             && pixels
                 .iter()
                 .all(|p| p.color < 8 && (p.opaque || p.color == 0)))
-        .then_some(Self {
-            pixels,
-            palette: self.palette,
-        })
+        .then_some(Self { pixels, palette })
+    }
+    /// Rebind indexed terrain after gameplay edits, preserving this palette.
+    /// Reject wrong canvas length, colors outside 0..7 or noncanonical empty cells.
+    pub fn with_pixels(self, pixels: &'a [IndexedPixel]) -> Option<Self> {
+        Self::from_parts(pixels, self.palette)
     }
 
     pub const fn pixels(self) -> &'a [IndexedPixel] {

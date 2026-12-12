@@ -31,17 +31,18 @@ pub(super) fn fit(text: &str, size: i32, limit: i32) -> String {
     if width(text, size) <= limit {
         return text.into();
     }
-    if width("...", size) > limit {
+    let dots: i64 = "...".chars().map(|c| i64::from(glyph(c)[6])).sum();
+    if scale(dots, size) > limit {
         return String::new();
     }
     let mut result = String::new();
+    let mut pen = 0i64;
     for c in text.chars() {
-        let mut next = result.clone();
-        next.push(c);
-        next.push_str("...");
-        if width(&next, size) > limit {
+        let adv = i64::from(glyph(c)[6]);
+        if scale(pen + adv + dots, size) > limit {
             break;
         }
+        pen += adv;
         result.push(c);
     }
     result.push_str("...");

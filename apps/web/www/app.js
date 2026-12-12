@@ -104,16 +104,17 @@ function draw() {
     presentations++;
     needsDraw=false;
     if(!hdPending)renderer.draw(game,hdMode,hd);
-    const state = JSON.parse(game.state());
-    const finished = state.completion && state.completion.phase !== 'Playing';
+    const phaseCode = game.completion_phase();
+    const finished = phaseCode !== 0;
+    const won = phaseCode === 1;
     const paused = game.paused();
     feedback.setActive(!loading&&!document.hidden&&!finished&&!paused&&!exited);
     if(!hdPending)feedback.present();
-    audioHeld=loading||Boolean(finished)||exited;
+    audioHeld=loading||finished||exited;
     audio?.service();
     audio?.hold(document.hidden||audioHeld);
     pause.textContent = exited ? '게임으로 돌아가기' : paused ? '계속하기' : '멈추기';
-    pause.disabled = loading || Boolean(finished);
+    pause.disabled = loading || hdPending || finished;
     restart.disabled = loading;
     presentation.disabled=loading;
     fullscreen.disabled=loading;
@@ -122,9 +123,9 @@ function draw() {
     level.disabled = difficulty.disabled = loading;
     proceed.hidden = !finished;
     proceed.disabled = loading || !game.can_continue();
-    proceed.textContent = state.completion?.phase === 'Won' ? game.can_continue() ? '다음 레벨' : '마지막 레벨 완료' : '다시 도전';
-    status.textContent = loading ? '파일을 읽는 중…' : exited ? '게임 중단' : finished ? (state.completion.phase === 'Won' ? '구출 완료' : '다시 도전') : paused ? '일시 정지' : '진행 중';
-    population.textContent = `활동 중 ${state.session.alive} · 구출 ${state.exit.saved}`;
+    proceed.textContent = won ? game.can_continue() ? '다음 레벨' : '마지막 레벨 완료' : '다시 도전';
+    status.textContent = loading ? '파일을 읽는 중…' : exited ? '게임 중단' : finished ? (won ? '구출 완료' : '다시 도전') : paused ? '일시 정지' : '진행 중';
+    population.textContent = `활동 중 ${game.alive()} · 구출 ${game.saved()}`;
     const rank = game.difficulty();
     source.textContent = game.original() ? `원본 파일 · ${rank[0].toUpperCase()+rank.slice(1)} ${String(game.level()).padStart(2,'0')}` : '직접 만든 자산으로 기술과 구출을 연습합니다.';
     if(!hdPending)notify('present',{canvas:renderer.surface});
@@ -137,7 +138,11 @@ function schedule() {
 function frame(timestamp) {
     request = null;
     try {
-        if (document.hidden || loading) { pump.suspend(); return; }
+        if (document.hidden || loading || hdPending) { pump.suspend(); return; }
+        const nowUs = Math.floor(timestamp * 1000);
+        if (pump.lastUs !== null && (nowUs < pump.lastUs || nowUs - pump.lastUs > 3_600_000_000)) {
+            pump.suspend();
+        }
         if(feedback.enabled)feedback.frame(performance.now());
         const ticks = pump.frame(timestamp);
         // Inputs and replacements already draw synchronously. Between admitted
@@ -165,7 +170,7 @@ async function prepareLevelHd(){
     loading=true;hdPending=true;stop();draw();retryDownload=()=>void prepareLevelHd();
     try{await hdLoader.load(game);hd=new HdCanvas(game);hdScope=game.hd_scope();hdPlan=currentPlan();errorText.textContent='';}
     catch(error){
-        if(streamed){errorText.textContent='레벨 리소스를 준비하지 못했습니다. 다시 시도하면 이 레벨에서 계속합니다.';draw();return;}
+        if(streamed){loading=false;errorText.textContent='레벨 리소스를 준비하지 못했습니다. 다시 시도하거나 원본 화면으로 전환할 수 있습니다.';draw();return;}
         hdMode=false;presentation.value='original';screenSize();recover(error);
     }
     hdPending=false;loading=false;pump.suspend();draw();schedule();queueNext();
@@ -218,14 +223,15 @@ presentation.addEventListener('change',async()=>{
         if(requested&&(!hd||hdScope!==game.hd_scope()||hdPlan!==currentPlan())){
             await hdLoader.load(game);hd=new HdCanvas(game);hdScope=game.hd_scope();hdPlan=currentPlan();
         }
-        hdMode=requested;renderer.invalidate();screenSize();feedback.reset();errorText.textContent='';
+        hdMode=requested;if(!requested)hdPending=false;renderer.invalidate();screenSize();feedback.reset();errorText.textContent='';
     } catch(error){presentation.value=hdMode?'hd':'original';recover(error);}
     finally {loading=false;pump.suspend();draw();schedule();queueNext();canvas.focus({preventScroll:true});}
 });
 fullscreen.addEventListener('click',()=>{
     const screen=canvas.parentElement;
-    const action=document.fullscreenElement?document.exitFullscreen():screen.requestFullscreen();
-    action.catch(recover);
+    const fn=document.fullscreenElement?document.exitFullscreen?.bind(document):screen.requestFullscreen?.bind(screen);
+    if(!fn){recover(new Error('이 브라우저는 전체화면을 지원하지 않습니다.'));return;}
+    Promise.resolve(fn()).catch(recover);
 });
 document.addEventListener('fullscreenchange',()=>{
     feedback.reset();
@@ -303,6 +309,6 @@ try {
     window.addEventListener('pagehide',()=>{clearTimeout(backgroundTimer);hdLoader.cancel?.();});
     window.addEventListener('pagehide',event=>{if(!event.persisted)renderer.dispose();});
     loading=false;
-    input = new GameInput(canvas, () => inputGame, action, draw, recover, () => !loading && !exited);
+    input = new GameInput(canvas, () => inputGame, action, draw, recover, () => !loading && !hdPending && !exited);
     draw(); schedule();queueNext();
 } catch (error) { fail(error); }

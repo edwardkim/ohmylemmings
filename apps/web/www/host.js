@@ -42,14 +42,20 @@ export class FramePump {
     }
 }
 
+const imageCache = new WeakMap();
 export function present(context, rgb, width, height) {
     if (rgb.length !== width * height * 3) throw new Error('invalid RGB frame size');
-    const image = context.createImageData(width, height);
+    let image = imageCache.get(context);
+    if (!image || image.width !== width || image.height !== height) {
+        image = context.createImageData(width, height);
+        imageCache.set(context, image);
+    }
+    const data = image.data;
     for (let src = 0, dest = 0; src < rgb.length; src += 3, dest += 4) {
-        image.data[dest] = rgb[src];
-        image.data[dest + 1] = rgb[src + 1];
-        image.data[dest + 2] = rgb[src + 2];
-        image.data[dest + 3] = 255;
+        data[dest] = rgb[src];
+        data[dest + 1] = rgb[src + 1];
+        data[dest + 2] = rgb[src + 2];
+        data[dest + 3] = 255;
     }
     context.putImageData(image, 0, 0);
 }

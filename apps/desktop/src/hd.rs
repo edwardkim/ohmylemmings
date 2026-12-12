@@ -15,7 +15,7 @@ use std::error::Error;
 pub struct Host<'a> {
     pub renderer: Renderer,
     creator: &'a TextureCreator<WindowContext>,
-    textures: Vec<Option<(u32, Texture<'a>)>>,
+    textures: Vec<Option<(u32, u32, u32, Texture<'a>)>>,
     dirty: bool,
 }
 impl<'a> Host<'a> {
@@ -50,10 +50,11 @@ impl<'a> Host<'a> {
                 Draw::Fill {
                     rect: [x, y, w, h],
                     color: [r, g, b, a],
-                } => {
+                } if w > 0 && h > 0 => {
                     canvas.set_draw_color(Color::RGBA(r, g, b, a));
                     canvas.fill_rect(Rect::new(x, y, w as u32, h as u32))?;
                 }
+                Draw::Fill { .. } => {}
                 Draw::GameClip(enabled) => canvas.set_clip_rect(if enabled {
                     Some(Rect::new(0, 0, 1920, 960))
                 } else {
@@ -63,34 +64,40 @@ impl<'a> Host<'a> {
                     texture,
                     source: [sx, sy, sw, sh],
                     dest: [x, y, w, h],
-                } => {
+                } if w > 0 && h > 0 => {
                     while self.textures.len() <= texture {
                         self.textures.push(None);
                     }
                     let data = &self.renderer.textures()[texture];
-                    if self.textures[texture]
-                        .as_ref()
-                        .is_none_or(|(r, _)| *r != data.revision)
-                    {
-                        let mut tex = self.creator.create_texture_static(
-                            PixelFormatEnum::RGBA32,
-                            data.width,
-                            data.height,
-                        )?;
-                        tex.set_blend_mode(BlendMode::Blend);
-                        tex.set_scale_mode(ScaleMode::Linear);
-                        tex.update(None, &data.rgba, data.width as usize * 4)?;
-                        self.textures[texture] = Some((data.revision, tex));
+                    match &mut self.textures[texture] {
+                        Some((rev, tw, th, tex)) if *tw == data.width && *th == data.height => {
+                            if *rev != data.revision {
+                                tex.update(None, &data.rgba, data.width as usize * 4)?;
+                                *rev = data.revision;
+                            }
+                        }
+                        slot => {
+                            let mut tex = self.creator.create_texture_static(
+                                PixelFormatEnum::RGBA32,
+                                data.width,
+                                data.height,
+                            )?;
+                            tex.set_blend_mode(BlendMode::Blend);
+                            tex.set_scale_mode(ScaleMode::Linear);
+                            tex.update(None, &data.rgba, data.width as usize * 4)?;
+                            *slot = Some((data.revision, data.width, data.height, tex));
+                        }
                     }
                     canvas.copy(
                         &self.textures[texture]
                             .as_ref()
                             .ok_or("HD texture upload")?
-                            .1,
+                            .3,
                         Rect::new(sx as i32, sy as i32, sw, sh),
                         Rect::new(x, y, w as u32, h as u32),
                     )?;
                 }
+                Draw::Blit { .. } => {}
             }
         }
         canvas.set_clip_rect(None);

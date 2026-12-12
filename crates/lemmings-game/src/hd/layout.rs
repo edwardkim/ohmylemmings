@@ -20,7 +20,7 @@ impl Rect {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Control {
     Slower,
     Faster,
@@ -179,7 +179,7 @@ impl Viewport {
             }
             // Camera coordinates remain signed logical pixels, as in View::scroll.
             // Bound the span before adding the viewport so huge widths cannot wrap.
-            let max = world_width.saturating_sub(320).min(i32::MAX as usize) as i64;
+            let max = i64::from(crate::render::max_camera(world_width));
             let span = max + 320;
             let left = self.rect.x + region.rect.x * self.scale;
             let world_x =

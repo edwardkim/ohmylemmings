@@ -59,6 +59,9 @@ impl SoundTimeline {
     pub const fn generation(&self) -> u64 {
         self.generation
     }
+    pub const fn music_playing(&self) -> bool {
+        self.music_playing
+    }
     pub const fn music_index(&self) -> u8 {
         self.music_index
     }
@@ -188,17 +191,12 @@ impl SoundBatch {
                 SoundCue::Trap { slot } => Some(u64::from(slot)),
                 _ => None,
             };
-            let cue = format!("{:?}", s.cue); // Static ASCII enum names and integer fields only.
+            let cue = crate::diagnostics::json_string(&format!("{:?}", s.cue));
             let error = e.mapping_error.map_or_else(
                 || "null".into(),
-                |v| format!("{v:?}").escape_debug().to_string(),
+                |v| crate::diagnostics::json_string(&format!("{v:?}")),
             );
-            let error = if e.mapping_error.is_some() {
-                format!("\"{error}\"")
-            } else {
-                error
-            };
-            write!(out,"{{\"sequence\":{},\"boundary_sequence\":{},\"control_step\":{},\"iteration\":{},\"input_sequence\":{},\"actor\":{},\"cue\":{cue:?},\"command\":{command},\"object_slot\":{},\"raw_trap\":{},\"mapping_error\":{error}}}",
+            write!(out,"{{\"sequence\":{},\"boundary_sequence\":{},\"control_step\":{},\"iteration\":{},\"input_sequence\":{},\"actor\":{},\"cue\":{cue},\"command\":{command},\"object_slot\":{},\"raw_trap\":{},\"mapping_error\":{error}}}",
                 e.sequence,s.sequence,s.control_step,s.iteration,
                 optional(s.input_sequence.map(u64::from)),optional(s.actor_id.map(u64::from)),
                 optional(object_slot),optional(e.raw_trap.map(u64::from))).expect("String formatting");

@@ -54,6 +54,7 @@ export class ProgressiveHdLoader {
     async forget(path){const old=this.memory.get(path);if(old){this.memoryBytes-=old.length;this.memory.delete(path);}try{await this.cache?.delete('./'+path);}catch{}}
     async wire(row,signal,priority,progress){
         let bytes=this.memory.get(row.path);
+        if(bytes){this.memory.delete(row.path);this.memory.set(row.path,bytes);}
         if(!bytes){try{const response=await this.cache?.match('./'+row.path);if(response)bytes=await readDownload(response,row.download_bytes,()=>{},signal);}catch(error){signal.throwIfAborted();await this.forget(row.path);}}
         if(bytes){try{await this.verify(row,bytes);signal.throwIfAborted();progress(bytes.length,true);return bytes;}catch{signal.throwIfAborted();await this.forget(row.path);}}
         let timer;

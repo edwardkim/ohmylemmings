@@ -72,11 +72,21 @@ const device={limits:{maxTextureDimension2D:8192},createSampler:()=>({}),
     createBindGroup:()=>({}),queue:{writeTexture:()=>uploads++},destroy(){}};
 const gpuHost=new WebGpu(canvas(),{unconfigure(){}},device);
 gpuHost.pipeline={getBindGroupLayout:()=>({})};
-const texGame={hd_texture_revision:()=>revision,hd_texture_width:()=>1,hd_texture_height:()=>1,
-    hd_texture:()=>{reads++;return new Uint8Array([100,50,25,128]);}};
+let texWidth=1,texHeight=1;
+const texGame={hd_texture_revision:()=>revision,hd_texture_width:()=>texWidth,hd_texture_height:()=>texHeight,
+    hd_texture:()=>{reads++;return new Uint8Array(texWidth*texHeight*4).fill(128);}};
 gpuHost.texture(texGame,7);gpuHost.texture(texGame,7);
 assert.equal(uploads,1);assert.equal(reads,1);
-revision++;gpuHost.texture(texGame,7);assert.equal(uploads,2);assert.equal(destroyed,1);
+// Same-size revision update reuses the GPU texture in-place without destroying it.
+revision++;gpuHost.texture(texGame,7);assert.equal(uploads,2);assert.equal(destroyed,0);
+// Dimension change destroys old texture and allocates a new one.
+texWidth=2;revision++;gpuHost.texture(texGame,7);assert.equal(uploads,3);assert.equal(destroyed,1);
 gpuHost.invalidate();assert.equal(gpuHost.cache.size,0);assert.equal(destroyed,2);
 gpuHost.texture(texGame,7);gpuHost.dispose();gpuHost.dispose();assert.equal(destroyed,3);
+// Consecutive quads with the same texture id and clip are batched into one draw call.
+const batched=compileCommands(new Int32Array([
+    1,7,0,0,2,2,0,0,10,10,0,0,
+    1,7,2,0,2,2,10,0,10,10,0,0,
+]),1920,1080,()=>texture);
+assert.equal(batched.draws.length,1);assert.equal(batched.draws[0].count,12);
 console.log('PASS: selection, timeout cleanup, device loss, synchronous recovery, ordered quads, clip, premultiplied alpha');

@@ -46,7 +46,7 @@ impl PointerAssignment {
                 Walking | Shrugging | Building | Bashing | Digging
             ),
             Digger => {
-                if primary.object_below == 137 {
+                if primary.object_below == crate::OBJECT_STEEL {
                     return None;
                 }
                 !matches!(
@@ -78,15 +78,7 @@ pub struct PointerSelection {
 }
 
 fn foot_y(action: MotionAction) -> i64 {
-    use MotionAction::*;
-    match action {
-        Building | Mining | Exiting => 13,
-        Digging | Climbing | Hoisting => 12,
-        Floating => 16,
-        Vaporizing => 14,
-        Exploding => 25,
-        _ => 10,
-    }
+    i64::from(action.foot_y())
 }
 fn prioritized(action: MotionAction) -> bool {
     use MotionAction::*;

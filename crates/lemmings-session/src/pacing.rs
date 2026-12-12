@@ -18,7 +18,7 @@ impl Pacing {
             // waits five video frames per logical call. This is adapter pacing,
             // separate from the unchanged 17-call simulation game second.
             Self::Dos => (2_190_197, 156_250),
-            Self::Reference => (17, 1),
+            Self::Reference => (lemmings_core::TICKS_PER_SECOND, 1),
         }
     }
 }

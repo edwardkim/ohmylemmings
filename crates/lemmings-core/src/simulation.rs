@@ -25,8 +25,9 @@ pub use motion::{
 
 pub use objects::{
     DOS_OBJECT_MAP_HEIGHT, DOS_OBJECT_MAP_ORIGIN, DOS_OBJECT_MAP_WIDTH, OBJECT_BLOCKER,
-    OBJECT_EXIT, OBJECT_FIRE, OBJECT_FORCE_LEFT, OBJECT_FORCE_RIGHT, OBJECT_NONE, OBJECT_WATER,
-    ObjectMap, ObjectMapError, ObjectMapMut,
+    OBJECT_EXIT, OBJECT_FIRE, OBJECT_FORCE_LEFT, OBJECT_FORCE_RIGHT, OBJECT_NONE,
+    OBJECT_ONE_WAY_LEFT, OBJECT_ONE_WAY_RIGHT, OBJECT_STEEL, OBJECT_WATER, ObjectMap,
+    ObjectMapError, ObjectMapMut,
 };
 
 pub use motion::{BomberContext, step_actors_with_bomber};
